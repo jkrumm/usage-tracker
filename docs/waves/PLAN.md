@@ -84,8 +84,7 @@ the three commits); the blocking findings that held were fixed, the rest are bel
 - **What exists:** views `usage.window_intervals` (per account and window, each interval's `delta_pct` plus the records inside),
   `usage.window_attribution` (interval x session, `share_pct`) and `usage.session_window_share` (account x session, the sum);
   `usage-tracker window --by session|lane|role|subagent_type|issue|repo|account [--days N] [--top N] [--account id] [--format
-  json|plain]` (`make window BY=lane`), which also prints moved / attributed / residual per window. `argo` has SELECT on the
-  views (default privileges), so A2 can read them. Rule, limits and the `EXPLAIN` (the lookup uses `records_account_ts_idx`, 7
+  json|plain]` (`make window BY=lane`), which also prints moved / attributed / residual per window. The software-factory's `factory` role has SELECT on `usage.session_window_share` (migrations 0022, 0023; no default privileges), and `session_signals` (0024). Rule, limits and the `EXPLAIN` (the lookup uses `records_account_ts_idx`, 7
   days in ~0.75 s, no new index): `docs/usage-schema.md` §Window share. 0012 supersedes 0011's view bodies (0011 was applied
   for ten minutes before the review; the checksum rule kept it in place).
 - **Proof (live, `shared`, last 7 days, three accounts):** shares sum to the movement minus the residual by construction
