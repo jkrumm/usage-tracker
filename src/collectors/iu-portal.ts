@@ -142,7 +142,7 @@ async function refreshIumacLatest(key: string): Promise<void> {
   const why = proc.signalCode
     ? `killed after ${IUMAC_REFRESH_GUARD_MS / 1000} s`
     : `exit ${code}: ${stderr.trim().split('\n').at(-1) ?? ''}`
-  log.warn(`iu-portal: MacBook latest.json not refreshed (${why}); run make iu-portal-setup there`)
+  log.warn(`iu-portal: MacBook latest.json not refreshed (${why}); run make iu-portal-setup`)
 }
 
 /** Daily and monthly report of one key, as NDJSON (the same contract scrape.ts prints). */

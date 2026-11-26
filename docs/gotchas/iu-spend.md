@@ -43,7 +43,7 @@
   (rotate the secret). `ingest` fetches at most hourly, and `health` goes stale after 48 h. Each successful personal
   fetch writes the same `buildLatest` document to the mini's `~/.local/share/iu-portal/latest.json` for agent-gateway's
   OCR budget gate (`rolling30_usd` ≥ $400 means no OCR reviews) and, best effort, has `scrape.ts` on iumac (installed by
-  `make iu-portal-setup` run on the MacBook) refresh the MacBook's copy for Tinycast. A failed fetch leaves both files
+  `make iu-portal-setup`: a MacBook dialog that pulls the tool from the mini) refresh the MacBook's copy for Tinycast. A failed fetch leaves both files
   untouched, so a consumer judges freshness by `fetched_at`. Mechanics: `docs/collectors.md`.
 - **`usage.quota_samples` / `usage.account_picks`** (dotfiles `docs/claude-accounts.md`), filled on every `ingest` (skipped
   with `--source` or an injected collector set; run summary shows `quota=+N picks=+N`). `quota_samples` PK

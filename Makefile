@@ -41,9 +41,8 @@ budget: ## IU cap per key, rolling 30 days: portal vs tracked (KEY=<id>, MODEL=<
 iu-portal: ## Fetch the IU portal cost report now from the portal API (every key, ignores the hourly throttle)
 	bun run src/cli.ts iu-portal
 
-iu-portal-setup: ## Run ON THE MACBOOK: install tools/iu-portal (the Tinycast latest.json refresh) into ~/$(IU_PORTAL_DIR)
-	mkdir -p ~/$(IU_PORTAL_DIR)
-	rsync -a --delete --exclude node_modules --exclude '*.test.ts' --exclude fixture.ts tools/iu-portal/ ~/$(IU_PORTAL_DIR)/
+iu-portal-setup: ## Install tools/iu-portal on the MacBook (the Tinycast latest.json refresh): a dialog there pulls it from the mini
+	~/SourceRoot/dotfiles/scripts/ask-human.sh ask 'usage-tracker: install the iu-portal tool (API fetch for the Tinycast IU budget file) from the mini' --key usage-tracker-iu-portal-setup --cmd 'mkdir -p ~/$(IU_PORTAL_DIR) && rsync -a --delete --exclude node_modules --exclude "*.test.ts" --exclude fixture.ts mini:SourceRoot/usage-tracker/tools/iu-portal/ ~/$(IU_PORTAL_DIR)/'
 
 quota: ## Claude account 5h/7d quota series + picker decisions (DAYS=7)
 	bun run src/cli.ts quota $(if $(DAYS),--days $(DAYS))

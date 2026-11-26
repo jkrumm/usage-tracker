@@ -2,7 +2,7 @@
 // portal API (api.ts) with the key read from stdin, writes latest.json and prints one JSON
 // document per granularity (NDJSON). The key never touches disk. The mini's collector
 // calls the portal API itself; it runs this over the gated ssh literal only to keep the
-// MacBook's latest.json fresh. Deployed with `make iu-portal-setup` on the MacBook.
+// MacBook's latest.json fresh. Installed by `make iu-portal-setup` (a MacBook dialog that pulls it from the mini).
 //
 //   echo "$KEY" | bun scrape.ts [daily] [monthly] [--no-latest]   default: both
 //

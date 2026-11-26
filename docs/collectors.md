@@ -349,8 +349,8 @@ from `secrets-run` (never written).
   `ssh iumac 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'` (dotfiles
   `scripts/iumac-gate.sh`) with the key on stdin, and `scrape.ts` there fetches the same API and writes
   the file. Best effort: an asleep MacBook is silent, any other failure a warning. The MacBook's copy of
-  `tools/iu-portal` is installed by `make iu-portal-setup`, run on the MacBook (the gate refuses
-  installs from the mini). `IU_PORTAL_ROOT` overrides the directory (tests). A failed fetch leaves
+  `tools/iu-portal` is installed by `make iu-portal-setup` on the mini: it raises a dialog on the MacBook whose
+  command rsyncs the tool from the mini (the gate refuses pushes, and the MacBook has no checkout). `IU_PORTAL_ROOT` overrides the directory (tests). A failed fetch leaves
   either file untouched, so a consumer judges freshness by `fetched_at`.
 
 ### Admin API cost (`credit` pass, `platform_cost`, not a `records` source)
