@@ -2,6 +2,7 @@ import type { SQL } from 'bun'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fetchReport, KeyRejected, PortalUnreachable } from '../../tools/iu-portal/api.ts'
 import { buildLatest } from '../../tools/iu-portal/latest.ts'
 import type { PortalDocument } from '../../tools/iu-portal/parse.ts'
 import { DEFAULT_IU_KEY, IU_KEYS, type IuKey, type IuKeyDef } from '../iu-keys.ts'
@@ -10,32 +11,29 @@ import { normalizeModel } from '../models.ts'
 import { loadCursor, saveState } from '../pg/state.ts'
 import { iumacDisabled, iumacHost, SSH_OPTS } from '../remote.ts'
 
-// IU's own cost report, the number that counts against the employee cap. No API
-// carries it: the self-service portal is scraped from the MacBook (IU-managed
-// Chrome holds the Entra session) by tools/iu-portal/scrape.ts over ssh, the API
-// key piped through stdin so it never touches disk. Not a records source:
-// rows go to usage.iu_portal_cost / usage.iu_portal_total. A MacBook that is asleep, a
-// logged-out session or a broken scrape are all "skip and say why" — never a
-// reason to fail the other collectors; `health` flags a stale source via
-// `iuPortalFreshness`. Every successful ingest also writes latest.json here on the
-// mini (the scrape wrote its twin on the MacBook): agent-gateway's OCR gate reads it.
+// IU's own cost report, the number that counts against the employee cap, from the
+// self-service portal's API (tools/iu-portal/api.ts: GET /api/checkCosts, the key itself
+// as bearer token, no browser, no SSO). Not a records source: rows go to
+// usage.iu_portal_cost / usage.iu_portal_total. An unreachable portal, a rejected key or
+// a bad response are all "skip and say why" — never a reason to fail the other
+// collectors; `health` flags a stale source via `iuPortalFreshness`. Every successful
+// ingest writes latest.json here on the mini (agent-gateway's OCR gate reads it) and,
+// best effort, asks the MacBook to refresh its own copy for Tinycast.
 //
-// Every registered IU key (iu-keys.ts) has its own cap and its own report: the portal is
-// asked once per key with that key typed into the form. Only the personal key's report
-// feeds latest.json (OCR gate, Tinycast); the others pass `--no-latest` to the scrape.
-// State is kept per key (`iu-portal` for the personal key, `iu-portal:<id>` otherwise).
+// Every registered IU key (iu-keys.ts) has its own cap and its own report. Only the
+// personal key's report feeds latest.json (OCR gate, Tinycast). State is kept per key
+// (`iu-portal` for the personal key, `iu-portal:<id>` otherwise).
 
 const PORTAL_SOURCE = 'iu-portal'
-const REFRESH_MS = 4 * 3_600_000
-const REMOTE_CMD = 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'
-// One scrape (headed browser, daily + monthly) runs about a minute. Two keys at the old 5 min guard filled the
-// ingest's whole 600 s deadline on their own; a hang now costs 2.5 min and ends the pass (HUNG).
-const HANG_GUARD_MS = 150_000
-const HUNG = 124
+const REFRESH_MS = 3_600_000
+/** The gated iumac literal (dotfiles scripts/iumac-gate.sh): it refreshes the MacBook's latest.json. */
+const IUMAC_REFRESH_CMD = 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'
+const IUMAC_REFRESH_GUARD_MS = 60_000
 const KEY_TIMEOUT_MS = 30_000
 const OTHER_FAILURE_BACKOFF_MS = 3_600_000
+const REJECTED_BACKOFF_MS = 4 * 3_600_000
 const UNREACHABLE = 255
-const SESSION_EXPIRED = 3
+const KEY_REJECTED = 3
 
 export interface PortalFetch {
   code: number
@@ -97,10 +95,7 @@ export const iuPortalFreshnessAll = IU_KEYS.map((def) => ({
   // A secondary key counts once it has been tried: a key never attempted (not deployed yet) is not
   // stale, but one that keeps failing (secret missing, rejected) goes red like the personal one.
   available: async (sql?: SQL): Promise<boolean> =>
-    !iumacDisabled() &&
-    (def.id === DEFAULT_IU_KEY ||
-      !sql ||
-      (await readPortalState(sql, def.id)).lastAttempt !== null),
+    def.id === DEFAULT_IU_KEY || !sql || (await readPortalState(sql, def.id)).lastAttempt !== null,
   newest: async (sql: SQL): Promise<string | null> => {
     const ok = (await readPortalState(sql, def.id)).lastOk
     const [row] = await sql`
@@ -116,35 +111,61 @@ export const iuPortalFreshnessAll = IU_KEYS.map((def) => ({
 /** The personal key's entry: the one every IU consumer depends on. */
 export const iuPortalFreshness = iuPortalFreshnessAll[0]!
 
-/** The key's secret from the cache (the 1Password account is only a cache namespace), piped into the scrape on iumac. */
-const sshFetcher: PortalFetcher = async (def) => {
-  const keyProc = Bun.spawn(['secrets-run', 'read', def.secretRef], {
+/** The key's secret from the cache (the 1Password account is only a cache namespace). */
+async function readKey(def: IuKeyDef): Promise<string | null> {
+  const proc = Bun.spawn(['secrets-run', 'read', def.secretRef], {
     stdout: 'pipe',
     stderr: 'ignore',
     env: { ...process.env, OP_ACCOUNT: def.account },
     timeout: KEY_TIMEOUT_MS,
     killSignal: 'SIGKILL',
   })
-  const key = (await new Response(keyProc.stdout).text()).trim()
-  if ((await keyProc.exited) !== 0 || !key)
-    return { code: 1, stdout: '', stderr: `API key ${def.id} unresolvable via secrets-run` }
+  const key = (await new Response(proc.stdout).text()).trim()
+  return (await proc.exited) === 0 && key ? key : null
+}
 
-  // Only the personal report may become latest.json (Tinycast, the OCR gate).
-  const remote = def.id === DEFAULT_IU_KEY ? REMOTE_CMD : `${REMOTE_CMD} --no-latest`
-  const proc = Bun.spawn(['ssh', ...SSH_OPTS, iumacHost(), remote], {
+/**
+ * Tinycast on the MacBook reads its own latest.json: the gated scrape.ts there fetches the same
+ * API with the key piped through stdin. Best effort: an asleep MacBook (ssh 255) is silent,
+ * anything else is a warning, never a portal failure.
+ */
+async function refreshIumacLatest(key: string): Promise<void> {
+  if (iumacDisabled()) return
+  const proc = Bun.spawn(['ssh', ...SSH_OPTS, iumacHost(), IUMAC_REFRESH_CMD], {
     stdin: Buffer.from(key),
-    stdout: 'pipe',
+    stdout: 'ignore',
     stderr: 'pipe',
-    timeout: HANG_GUARD_MS,
+    timeout: IUMAC_REFRESH_GUARD_MS,
   })
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ])
-  if (proc.signalCode)
-    return { code: HUNG, stdout, stderr: `scrape hung, killed after ${HANG_GUARD_MS / 1000} s` }
-  return { code, stdout, stderr }
+  const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited])
+  if (code === 0 || code === UNREACHABLE) return
+  const why = proc.signalCode
+    ? `killed after ${IUMAC_REFRESH_GUARD_MS / 1000} s`
+    : `exit ${code}: ${stderr.trim().split('\n').at(-1) ?? ''}`
+  log.warn(`iu-portal: MacBook latest.json not refreshed (${why}); run make iu-portal-setup there`)
+}
+
+/** Daily and monthly report of one key, as NDJSON (the same contract scrape.ts prints). */
+const apiFetcher: PortalFetcher = async (def) => {
+  const key = await readKey(def)
+  if (!key) return { code: 1, stdout: '', stderr: `API key ${def.id} unresolvable via secrets-run` }
+  try {
+    const docs = [await fetchReport(key, 'daily')]
+    try {
+      docs.push(await fetchReport(key, 'monthly'))
+    } catch (err) {
+      // The monthly totals are reconciliation only: losing them must not discard the daily report.
+      log.warn(
+        `iu-portal[${def.id}]: monthly report failed: ${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+    if (def.id === DEFAULT_IU_KEY) await refreshIumacLatest(key)
+    return { code: 0, stdout: docs.map((d) => JSON.stringify(d)).join('\n'), stderr: '' }
+  } catch (err) {
+    const code =
+      err instanceof KeyRejected ? KEY_REJECTED : err instanceof PortalUnreachable ? UNREACHABLE : 1
+    return { code, stdout: '', stderr: err instanceof Error ? err.message : String(err) }
+  }
 }
 
 /** `IU_PORTAL_ROOT` mirrors scrape.ts, so tests and the MacBook share one override. */
@@ -155,7 +176,7 @@ function latestPath(): string {
   )
 }
 
-/** Same schema-1 document the scrape writes on iumac; atomic so a reader never sees half of it. */
+/** Same schema-1 document scrape.ts writes on iumac; atomic so a reader never sees half of it. */
 function writeLatest(doc: PortalDoc, now: number): void {
   const path = latestPath()
   const full: PortalDocument = {
@@ -180,7 +201,7 @@ function parseDocs(stdout: string): PortalDoc[] {
       !Array.isArray(d.periods) ||
       !Array.isArray(d.rows)
     ) {
-      throw new Error('malformed scrape document')
+      throw new Error('malformed portal document')
     }
     docs.push(d as PortalDoc)
   }
@@ -245,14 +266,14 @@ async function storeDaily(
   return cells.length
 }
 
-/** Monthly totals, minus the first period: a "3 Months" window starts mid-month. */
+/** Monthly totals: the request starts on the first of a month, so every period is whole (the current one so far). */
 async function storeMonthly(
   sql: SQL,
   iuKey: IuKey,
   doc: PortalDoc,
   fetchedAt: number,
 ): Promise<void> {
-  const totals = doc.periods.slice(1).map((month) => ({
+  const totals = doc.periods.map((month) => ({
     month,
     total_usd: Math.round(doc.rows.reduce((sum, r) => sum + (r.cells[month] ?? 0), 0) * 100) / 100,
   }))
@@ -267,7 +288,7 @@ async function storeMonthly(
 export interface CollectPortalOptions {
   fetch?: PortalFetcher
   now?: number
-  /** Ignore the 4 h throttle. */
+  /** Ignore the hourly throttle. */
   force?: boolean
   /** Keys to fetch; every registered key by default. */
   keys?: readonly IuKeyDef[]
@@ -280,36 +301,16 @@ interface KeyOutcome {
 }
 
 /**
- * Fetch and store each key's portal report, at most once per 4 h per key. Returns the
+ * Fetch and store each key's portal report, at most once per hour per key. Returns the
  * number of daily cells written (0 when throttled, unreachable or failed). Never throws.
- * A signed-out session, an unreachable MacBook or a hung scrape is the same for every key, so it ends the pass.
+ * An unreachable portal is the same for every key, so it ends the pass.
  */
 export async function collectPortal(sql: SQL, opts: CollectPortalOptions = {}): Promise<number> {
   let cells = 0
-  const keys = opts.keys ?? IU_KEYS
-  for (const [i, def] of keys.entries()) {
+  for (const def of opts.keys ?? IU_KEYS) {
     const out = await collectPortalKey(sql, def, opts)
     cells += out.cells
-    if (out.code === HUNG) {
-      // The hang is the MacBook's, not the key's: a deployed key that was due back off like the one that hung, or
-      // each 15 min run would pay the hang guard again on the next key. A key never attempted (not deployed), one
-      // fresh within the refresh window and one waiting on a sign-in keep the state they have.
-      const now = opts.now ?? Date.now()
-      for (const rest of keys.slice(i + 1)) {
-        const state = await readPortalState(sql, rest.id)
-        const due = state.lastOk === null || now - state.lastOk >= REFRESH_MS
-        if (state.lastAttempt === null || state.lastCode === SESSION_EXPIRED || !due) continue
-        await writePortalState(
-          sql,
-          rest.id,
-          { ...state, lastAttempt: now, lastCode: HUNG },
-          'error',
-          'skipped: the scrape hung for another key',
-        )
-      }
-      break
-    }
-    if (out.code === SESSION_EXPIRED || out.code === UNREACHABLE) break
+    if (out.code === UNREACHABLE) break
   }
   return cells
 }
@@ -323,17 +324,16 @@ async function collectPortalKey(
   const state = await readPortalState(sql, def.id)
   const sinceOk = state.lastOk === null ? Infinity : now - state.lastOk
   const sinceAttempt = state.lastAttempt === null ? Infinity : now - state.lastAttempt
-  // An expired session needs a human, and a scrape that keeps failing launches a browser each
-  // time: back both off. Only an unreachable MacBook is retried every run (it costs one ssh).
+  // A rejected key needs a human (rotate the secret), a response that keeps failing will
+  // not fix itself within minutes: back both off. An unreachable portal is retried every run.
   const failBackoff =
-    state.lastCode === SESSION_EXPIRED
-      ? REFRESH_MS
+    state.lastCode === KEY_REJECTED
+      ? REJECTED_BACKOFF_MS
       : state.lastCode === UNREACHABLE || !state.lastCode
         ? 0
         : OTHER_FAILURE_BACKOFF_MS
   const backoff = sinceAttempt < failBackoff
   if (!opts.force && (sinceOk < REFRESH_MS || backoff)) return { cells: 0, code: null }
-  if (iumacDisabled()) return { cells: 0, code: null }
 
   const fail = async (reason: string, code: number): Promise<KeyOutcome> => {
     log.warn(`iu-portal[${def.id}]: ${reason}`)
@@ -348,20 +348,16 @@ async function collectPortalKey(
   }
 
   try {
-    const res = await (opts.fetch ?? sshFetcher)(def)
-    if (res.code === SESSION_EXPIRED)
-      return await fail('session expired — run make iu-portal-login', res.code)
-    if (res.code === UNREACHABLE)
-      return await fail('iumac unreachable (MacBook asleep or offline)', res.code)
-    if (res.code !== 0)
-      return await fail(
-        `scrape exited ${res.code}: ${res.stderr.trim().split('\n').at(-1) ?? ''}`,
-        res.code,
-      )
+    const res = await (opts.fetch ?? apiFetcher)(def)
+    const why = res.stderr.trim().split('\n').at(-1) ?? ''
+    if (res.code === KEY_REJECTED)
+      return await fail(`${why || 'portal rejected the key'} — check ${def.secretRef}`, res.code)
+    if (res.code === UNREACHABLE) return await fail(why || 'portal unreachable', res.code)
+    if (res.code !== 0) return await fail(`fetch failed (${res.code}): ${why}`, res.code)
 
     const docs = parseDocs(res.stdout)
     const daily = docs.find((d) => d.granularity === 'daily')
-    if (!daily) return await fail('scrape returned no daily report', res.code)
+    if (!daily) return await fail('portal returned no daily report', res.code)
     const written = await storeDaily(sql, def.id, daily, now)
     for (const d of docs) if (d.granularity === 'monthly') await storeMonthly(sql, def.id, d, now)
     await resolvePortalModels(sql)

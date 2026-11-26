@@ -38,7 +38,7 @@ All names lower_snake, times `timestamptz`, money and rates `numeric`, raw paylo
 | `session_events` | compactions, skill loads and tool calls of a session, see [Session events](#session-events-compactions-and-skills-wave-3) | `PK (source, event_id)` |
 | `session_signals` | view: per session, token sums, cache hit ratio, compactions, skill calls and chars | |
 | `lane_signals` | view: per source, lane and UTC day, the same signals | |
-| `iu_portal_cost` | IU's portal cost report, one cell per day, label and heatmap row, per IU key | `PK (iu_key, day, label, row)` |
+| `iu_portal_cost` | IU's portal cost report, one cell per day and model label, per IU key | `PK (iu_key, day, label, row)` |
 | `iu_portal_total` | the portal's monthly total per IU key (reconciliation anchor) | `PK (iu_key, month)` |
 | `record_duplicates` | the later copy of a call two stores recorded (gateway mirror), see [Duplicates](#duplicates) | `PK (record_id)` |
 | `records_unique` | view: `records` without the marked copies and without rows before 2026-06-15 (migration 0017); what `budget`, `stats`, `health` and Argo read | |

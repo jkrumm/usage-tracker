@@ -106,10 +106,11 @@ describePg('collectPortal (Postgres)', () => {
       },
       { day: '2026-10-26', label: 'Mystery Model', row: 2, model: null, cost_usd: 2 },
     ])
-    // the first monthly period is a partial window and is dropped
+    // the monthly request starts on the first of a month: every period is stored
     expect([
       ...(await db`SELECT month, total_usd::float8 AS total_usd FROM usage.iu_portal_total ORDER BY month`),
     ]).toEqual([
+      { month: '2026-08', total_usd: 9 },
       { month: '2026-09', total_usd: 100 },
       { month: '2026-10', total_usd: 5 },
     ])
@@ -135,7 +136,7 @@ describePg('collectPortal (Postgres)', () => {
     expect(existsSync(`${latestFile()}.tmp`)).toBe(false)
 
     const failures: PortalFetch[] = [
-      { code: 3, stdout: '', stderr: 'session expired' },
+      { code: 3, stdout: '', stderr: 'portal rejected the key (HTTP 401)' },
       { code: 255, stdout: '', stderr: '' },
       { code: 1, stdout: '', stderr: 'boom' },
       ok({ granularity: 'daily' }),
@@ -161,24 +162,24 @@ describePg('collectPortal (Postgres)', () => {
     expect((await cost()).map((r: Record<string, unknown>) => r.cost_usd)).toEqual([3, 4])
   })
 
-  test('throttled to one fetch per 4 h', async () => {
+  test('throttled to one fetch per hour', async () => {
     let calls = 0
     const fetch = async () => {
       calls++
       return ok(daily)
     }
     await collectPortal(db, { keys: PERSONAL, now: NOW, fetch })
-    expect(await collectPortal(db, { keys: PERSONAL, now: NOW + 3 * H, fetch })).toBe(0)
-    await collectPortal(db, { keys: PERSONAL, now: NOW + 4 * H, fetch })
+    expect(await collectPortal(db, { keys: PERSONAL, now: NOW + 0.5 * H, fetch })).toBe(0)
+    await collectPortal(db, { keys: PERSONAL, now: NOW + H, fetch })
     expect(calls).toBe(2)
   })
 
-  test('an unreachable MacBook retries next run and never throws; the old data stays', async () => {
+  test('an unreachable portal retries next run and never throws; the old data stays', async () => {
     await collectPortal(db, { keys: PERSONAL, now: NOW, fetch: async () => ok(daily) })
     let calls = 0
     const down = async () => {
       calls++
-      return { code: 255, stdout: '', stderr: 'ssh: connect failed' }
+      return { code: 255, stdout: '', stderr: 'portal unreachable: fetch failed' }
     }
     expect(await collectPortal(db, { keys: PERSONAL, now: NOW + 5 * H, fetch: down })).toBe(0)
     expect(
@@ -189,43 +190,11 @@ describePg('collectPortal (Postgres)', () => {
     expect((await readPortalState(db)).lastOk).toBe(NOW)
   })
 
-  test('a hung scrape ends the pass for every key and backs off 1 h', async () => {
-    let calls = 0
-    const hung = async () => {
-      calls++
-      return { code: 124, stdout: '', stderr: 'scrape hung' }
-    }
-    const both = [iuKeyDef('personal')!, iuKeyDef('athena-team')!]
-    await collectPortal(db, { keys: both, now: NOW - 5 * H, fetch: async () => ok(daily) })
-    await collectPortal(db, { keys: both, now: NOW, fetch: hung })
-    expect(calls).toBe(1)
-    await collectPortal(db, { keys: both, now: NOW + 900_000, fetch: hung })
-    expect(calls).toBe(1)
-  })
-
-  test('a hang leaves a fresh key as it was', async () => {
-    const hung = async () => ({ code: 124, stdout: '', stderr: 'scrape hung' })
-    const [personal, team] = [iuKeyDef('personal')!, iuKeyDef('athena-team')!]
-    await collectPortal(db, { keys: [team], now: NOW - H, fetch: async () => ok(daily) })
-    await collectPortal(db, { keys: [personal, team], now: NOW, fetch: hung })
-    // 1 h old, inside the 4 h refresh window: untouched by the hang of the key before it
-    expect((await readPortalState(db, 'athena-team')).lastOk).toBe(NOW - H)
-    expect((await readPortalState(db, 'athena-team')).lastCode).toBe(0)
-  })
-
-  test('a hang does not make a never-attempted key look deployed', async () => {
-    const hung = async () => ({ code: 124, stdout: '', stderr: 'scrape hung' })
-    const [personal, team] = [iuKeyDef('personal')!, iuKeyDef('athena-team')!]
-    await collectPortal(db, { keys: [team, personal], now: NOW, fetch: hung })
-    expect((await readPortalState(db, 'personal')).lastAttempt).toBeNull()
-    expect((await readPortalState(db, 'athena-team')).lastCode).toBe(124)
-  })
-
-  test('an expired session backs off for 4 h instead of retrying every run', async () => {
+  test('a rejected key backs off for 4 h instead of retrying every run', async () => {
     let calls = 0
     const expired = async () => {
       calls++
-      return { code: 3, stdout: '', stderr: 'session expired' }
+      return { code: 3, stdout: '', stderr: 'portal rejected the key (HTTP 401)' }
     }
     await collectPortal(db, { keys: PERSONAL, now: NOW, fetch: expired })
     await collectPortal(db, { keys: PERSONAL, now: NOW + 900_000, fetch: expired })
@@ -238,11 +207,11 @@ describePg('collectPortal (Postgres)', () => {
       )[0],
     ).toEqual({
       last_status: 'error',
-      last_note: 'session expired — run make iu-portal-login',
+      last_note: 'portal rejected the key (HTTP 401) — check op://common/anthropic/API_KEY',
     })
   })
 
-  test('any other failure backs off 1 h, an unreachable MacBook does not', async () => {
+  test('any other failure backs off 1 h, an unreachable portal does not', async () => {
     let calls = 0
     const broken = async () => {
       calls++
@@ -325,9 +294,16 @@ describePg('collectPortal per IU key (Postgres)', () => {
     ]).toEqual([{ iu_key: 'personal', n: 3 }])
   })
 
-  test('a signed-out session ends the pass: no second browser launch for the next key', async () => {
-    expect(await collectPortal(db, { now: NOW, fetch: fetchBy({}, 3) })).toBe(0)
+  test('an unreachable portal ends the pass: the next key is not tried', async () => {
+    expect(await collectPortal(db, { now: NOW, fetch: fetchBy({}, 255) })).toBe(0)
     expect(seenKeys).toEqual(['personal'])
+  })
+
+  test('a rejected key does not stop the next key', async () => {
+    const fetch = async (def: { id: string }): Promise<PortalFetch> =>
+      def.id === 'personal' ? { code: 3, stdout: '', stderr: 'rejected' } : ok(teamDaily)
+    expect(await collectPortal(db, { now: NOW, fetch })).toBe(1)
+    expect((await readPortalState(db, 'athena-team')).lastCode).toBe(0)
   })
 
   test('a failing team key does not touch the personal report or its state', async () => {

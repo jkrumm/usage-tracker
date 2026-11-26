@@ -175,8 +175,7 @@ function cmpTable(title: string, rows: Cmp[], keyWidth: number): string[] {
 }
 
 export function formatBudget(b: BudgetReport | null, now = Date.now()): string {
-  if (!b)
-    return 'budget: no IU portal data for this key yet — run `make iu-portal-setup && make iu-portal`'
+  if (!b) return 'budget: no IU portal data for this key yet — run `make iu-portal`'
   const ageH = b.fetchedAt === null ? null : (now - b.fetchedAt) / 3_600_000
   const over = b.rolling30 > b.limitUsd
   const lines = [

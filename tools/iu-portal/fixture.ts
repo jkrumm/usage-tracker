@@ -1,25 +1,43 @@
-import type { PortalDocument, RawCapture } from './parse.ts'
+import type { CostReport, PortalDocument } from './parse.ts'
 
-/** Three days, two rows, plus an all-zero row that must be dropped. Y spacing 13 like the real heatmap. */
-export const rawDaily: RawCapture = {
-  totalText: '$12.50',
-  costCenter: 'CC00000',
-  periodLabels: ['2026-10-24', '2026-10-25', '2026-10-26'],
-  cells: [
-    { x: 147.4, y: 15, value: '0' },
-    { x: 163.3, y: 15, value: '0' },
-    { x: 179.2, y: 15, value: '0' },
-    { x: 147.4, y: 28, value: '1.5' },
-    { x: 163.3, y: 28, value: '0' },
-    { x: 179.2, y: 28, value: '4' },
-    { x: 147.4, y: 41, value: '2' },
-    { x: 163.3, y: 41, value: '3' },
-    { x: 179.2, y: 41, value: '2' },
-  ],
-  rowLabels: [
-    { y: 19, text: 'Claude Fable 5' },
-    { y: 32, text: 'Claude Haiku 5 5 Eu' },
-    { y: 45, text: 'Gpt 5.6 Terra' },
+/** Three days of a daily /api/checkCosts answer: two paid models, zero-cost models listed too, two clients on one day. */
+export const apiDaily: CostReport = {
+  granularity: 'day',
+  total_cost: 12.5,
+  cost_centers: [
+    {
+      cost_center: 'CC00000',
+      periods: [
+        {
+          period: '2026-10-24',
+          clients: [
+            {
+              models: [
+                { model_name: 'claude-haiku-5-5-eu', cost: 1.5 },
+                { model_name: 'gpt-5.6-terra', cost: 2 },
+                { model_name: 'claude-fable-5', cost: 0 },
+              ],
+            },
+          ],
+        },
+        {
+          period: '2026-10-25',
+          clients: [{ models: [{ model_name: 'gpt-5.6-terra', cost: 3 }] }],
+        },
+        {
+          period: '2026-10-26',
+          clients: [
+            { models: [{ model_name: 'claude-haiku-5-5-eu', cost: 3 }] },
+            {
+              models: [
+                { model_name: 'claude-haiku-5-5-eu', cost: 1 },
+                { model_name: 'gpt-5.6-terra', cost: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    },
   ],
 }
 

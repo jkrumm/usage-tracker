@@ -48,7 +48,7 @@ push step.
   `ssh vps` (`docs/collectors.md`).
 - `src/iu-keys.ts` — the registry of IU API keys (`personal`, `athena-team`; ids, op:// refs, cap) and `resolveIuKey`,
   the one place that decides which key an IU row was billed to. See the "IU keys" gotcha.
-- `src/collectors/iu-portal.ts`, `tools/iu-portal/` — IU's own cost report (the cap) scraped from the MacBook into
+- `src/collectors/iu-portal.ts`, `tools/iu-portal/` — IU's own cost report (the cap) from the portal API (`/api/checkCosts`) into
   `usage.iu_portal_cost` / `iu_portal_total`. See the "IU portal cost" gotcha.
 - `src/collectors/claude-quota.ts`, `src/collectors/account-picks.ts` — not `records` sources: the Claude Max account
   quota series and the dotfiles picker's decisions (`usage.quota_samples` / `usage.account_picks`).

@@ -55,7 +55,7 @@ COMMANDS
     --days <N>           Window in days (default 7)
   budget [--key <id>]    IU cap per key (rolling 30 days): portal cost vs the limit, drop-off, portal vs tracked per day/model
     --explain <model>    Day-by-day portal vs tracked for one model: tokens, implied rate, tracked cost by source
-  iu-portal [--key <id>] Fetch the IU portal cost report now, every key unless given (ignores the 4 h throttle)
+  iu-portal [--key <id>] Fetch the IU portal cost report now, every key unless given (ignores the hourly throttle)
   credit                 Admin API cost into platform_cost + the current and previous credit_cycles (ingest runs it hourly; this always runs)
     --days <N>           Trailing window in days (default 35; never shorter than the previous cycle)
   stats                  Aggregated token + cost report (successful requests only)

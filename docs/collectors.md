@@ -315,44 +315,43 @@ is still loud, because a failed read is a collector `error` on every run and `in
 
 ### IU portal cost (`iu-portal`, not a `records` source)
 
-IU's own cost report is the only number that counts against the employee cap,
-and no API carries it (the gateway answers 501 on every usage/spend path). It is
-a Blazor Server page behind Entra/Okta SSO, so the MacBook scrapes it:
-`tools/iu-portal/scrape.ts` runs on iumac in headless Chrome (`playwright-core`,
-`channel: "chrome"`) against a dedicated persistent profile
-(`~/.local/share/iu-portal/profile`). The mini's `collectPortal`
-(`src/collectors/iu-portal.ts`) pipes the API key from `secrets-run` into
-`ssh iumac 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'`;
-the key is read from stdin and never touches disk.
+IU's own cost report is the only number that counts against the employee cap. The
+self-service portal answers it per key: `GET https://ue-self-service.app.iu-it.org/api/checkCosts`
+with the key itself as `Authorization: Bearer` (no SSO, no browser). Query: `from`, `to`
+(`YYYY-MM-DD`, inclusive) and `granularity` (`day|week|month|none`), each at most once, nothing
+else (400); the default is the last 30 days, today included, daily. A bad key is 401.
+`tools/iu-portal/api.ts` (`fetchReport`) does the request, `parse.ts` (`toDocument`) the
+assembly; the mini's `collectPortal` (`src/collectors/iu-portal.ts`) calls them with the key
+from `secrets-run` (never written).
 
-- **Heatmap, not bar chart.** `svg.mud-chart-heat` holds one cell per model x
-  period (`<title>` = exact USD); row labels sit at cell `y + 4`; columns map in
-  x order onto the period labels of the bar chart. `parse.ts` rejects a capture
-  whose cell sum is off the "Total Cost" card by more than a cent, which is how
-  a half-rendered or stale chart is told from a current one. Never wait for
-  `networkidle` (Blazor long-polls).
-- **Storage.** `usage.iu_portal_cost(iu_key, day, label, row)`: non-zero cells only, the daily
-  report replaces its whole window in one transaction (a vanished cell is deleted, today's value
-  grows). Two ids can share a label, hence `row`. `model` is our normalized `records.model`
-  when the label's alphanumerics match an IU-billed (`billing = 'api_key'`) model id; NULL = spend we do
-  not track. `usage.iu_portal_total(iu_key, month)` is the monthly run, reconciliation only
-  (its first period is a partial window and is dropped).
-- **Cadence.** One fetch per 4 h per key inside `ingest` (state JSON in `usage.collector_state`
-  under `iu-portal` / `iu-portal:<key>`). Unreachable MacBook (ssh 255): skipped quietly, retried
-  next run. Expired session (exit 3): logged, backed off 4 h. Neither fails the
-  other collectors, and a Postgres error in the portal pass is logged, never fatal to the run. `health` goes stale after 48 h
-  without a successful fetch (the later of the state's last success and the newest `fetched_at` in the portal tables).
-- **Session expiry** is the one human step: `make iu-portal-login` pushes a
-  dialog to the MacBook and runs the headed sign-in (waits up to 5 min).
-- **`latest.json`.** Every successful daily scrape also writes
-  `~/.local/share/iu-portal/latest.json` on iumac (schema 1: rolling30,
-  can-spend-today, 31 daily values, top 10 models, next-7 drop-off), atomically,
-  computed on the MacBook so Tinycast keeps working when the mini side is down.
-  A failed or expired run leaves the previous file untouched. The mini's
-  `collectPortal` writes the same document (same `buildLatest`, `fetched_at` from
-  the scrape) to its own `~/.local/share/iu-portal/latest.json` after each
-  successful ingest, atomically, dir created; agent-gateway's OCR gate reads it.
-  `IU_PORTAL_ROOT` overrides the directory (tests).
+- **Response.** `cost_centers[].periods[].clients[].models[]` with `model_name` and `cost`;
+  every model the key may call is listed, most at 0. One row per `model_name` (summed over
+  centers and clients), non-zero cells only, `row` = index in label order. A report whose model
+  costs miss `total_cost` by more than a cent per period is rejected. Monthly periods are
+  `MMYYYY`. Costs are rounded to cents per model and day, so the daily sum runs below the
+  `granularity=none` total (about $0.80 on a $33 month): sub-cent models vanish per day.
+- **Storage.** `usage.iu_portal_cost(iu_key, day, label, row)`: the daily report replaces its whole
+  window in one transaction (a vanished cell is deleted, today's value grows). Labels are the API's
+  model ids since 2026-11-26 (the old scrape stored display names like `Claude Haiku 5 5 Eu`; both
+  match). `model` is our normalized `records.model` when the label's alphanumerics match an IU-billed
+  (`billing = 'api_key'`) model id; NULL = spend we do not track. `usage.iu_portal_total(iu_key, month)`
+  is the monthly report (this month and the two whole months before it), reconciliation only.
+- **Cadence.** One fetch per hour per key inside `ingest` (state JSON in `usage.collector_state`
+  under `iu-portal` / `iu-portal:<key>`). Unreachable portal (code 255): retried next run, ends the
+  pass. Rejected key (code 3): logged with the secret ref, backed off 4 h, the next key still runs.
+  Anything else: backed off 1 h. None fails the other collectors, and a Postgres error in the portal
+  pass is logged, never fatal to the run. `health` goes stale after 48 h without a successful fetch
+  (the later of the state's last success and the newest `fetched_at` in the portal tables).
+- **`latest.json`.** Every successful personal fetch writes `~/.local/share/iu-portal/latest.json` on the
+  mini (schema 1: rolling30, can-spend-today, 31 daily values, top 10 models, next-7 drop-off,
+  `tools/iu-portal/latest.ts`), atomically, dir created; agent-gateway's OCR gate reads it. Tinycast on
+  the MacBook reads its own copy: after the personal fetch the collector runs the gated literal
+  `ssh iumac 'cd ~/.local/share/iu-portal/tool && bun scrape.ts daily monthly'` (dotfiles
+  `scripts/iumac-gate.sh`) with the key on stdin, and `scrape.ts` there fetches the same API and writes
+  the file. Best effort: an asleep MacBook is silent, any other failure a warning. The MacBook's copy of
+  `tools/iu-portal` is installed by `make iu-portal-setup`, run on the MacBook (the gate refuses
+  installs from the mini). `IU_PORTAL_ROOT` overrides the directory (tests). A failed fetch leaves
+  either file untouched, so a consumer judges freshness by `fetched_at`.
 
 ### Admin API cost (`credit` pass, `platform_cost`, not a `records` source)
 
