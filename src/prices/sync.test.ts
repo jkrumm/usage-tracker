@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { migrate } from '../pg/migrate.ts'
 import { describePg, scratchDb } from '../pg/testing.ts'
 import { ALIASES } from './aliases.ts'
-import { syncPrices } from './sync.ts'
+import { getJson, syncPrices } from './sync.ts'
 import { fixtureDeps, LITELLM_FIXTURE } from './testing.ts'
 
 const distinctKeys = new Set(ALIASES.map((a) => a.modelKey)).size
@@ -97,4 +97,29 @@ describePg('prices-sync', () => {
       ),
     ).toBe(0)
   })
+})
+
+test('getJson retries a failed fetch and returns the next answer', async () => {
+  let calls = 0
+  const fetchFn = async () => {
+    calls++
+    if (calls === 1) throw new TypeError('fetch failed')
+    return new Response(JSON.stringify({ ok: true }))
+  }
+  expect(await getJson('https://example.test/catalog', { fetchFn, backoffMs: 0 })).toEqual({
+    ok: true,
+  })
+  expect(calls).toBe(2)
+})
+
+test('getJson gives up after the last attempt and rethrows its error', async () => {
+  let calls = 0
+  const fetchFn = async () => {
+    calls++
+    throw new TypeError(`fetch failed ${calls}`)
+  }
+  await expect(
+    getJson('https://example.test/catalog', { fetchFn, attempts: 3, backoffMs: 0 }),
+  ).rejects.toThrow('fetch failed 3')
+  expect(calls).toBe(3)
 })

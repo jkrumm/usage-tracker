@@ -30,6 +30,13 @@ export interface SyncDeps {
   /** The alias set to enforce (default: ALIASES). */
   aliases?: readonly Alias[]
 }
+export interface GetJsonOptions {
+  fetchFn?: (url: string, init?: RequestInit) => Promise<Response>
+  /** Total tries, the first included. */
+  attempts?: number
+  /** Wait before the second try; it grows by this much per further try. */
+  backoffMs?: number
+}
 export interface SyncResult {
   checked: number
   inserted: number
@@ -37,10 +44,23 @@ export interface SyncResult {
   errors: number
 }
 
-async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
-  return res.json()
+// One DNS or socket failure (the mini's resolver timed out once on 2026-11-27) must not fail the whole daily sync.
+export async function getJson(
+  url: string,
+  { fetchFn = fetch, attempts = 3, backoffMs = 5_000 }: GetJsonOptions = {},
+): Promise<unknown> {
+  let lastError: unknown
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(60_000) })
+      if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`)
+      return await res.json()
+    } catch (err) {
+      lastError = err
+      if (attempt < attempts) await Bun.sleep(backoffMs * attempt)
+    }
+  }
+  throw lastError
 }
 
 const liveDeps: SyncDeps = {
