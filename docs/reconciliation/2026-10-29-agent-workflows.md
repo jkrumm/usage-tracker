@@ -110,6 +110,8 @@ The jsonl log `research-gateway.jsonl` (the file the collector reads) stays on d
 
 ## Decision
 
+> **Superseded (2026-10-29, Wave 11).** The three Keep bullets below were overtaken the same day: `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and `audio-gateway-vps` were all removed from the collector registry (`src/collectors/index.ts`). See `docs/gotchas/ingest-and-reports.md`, "agent-gateway and audio-gateway collectors are retired". The table and run data above stay as the historical record.
+
 - **Remove `research-gateway`**: silent since 10-28 15:30Z, MCP deleted, VPS instance silent since
   09-25, replaced by `agent-workflows` research, and Argo already holds every local row.
 - **Keep `agent-gateway-opencode`**: `review:*` is gone but `narrative` and `excalidraw-diagram` still wrote
