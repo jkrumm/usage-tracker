@@ -1,4 +1,7 @@
 # IU portal cost — the real number against the $500/month cap
+
+> **Superseded.** The portal API `GET /api/checkCosts` (`tools/iu-portal/api.ts`, key as bearer token) replaced the headless Chrome scrape and the login runbook below; `make iu-portal-login` no longer exists. For the current source see `docs/gotchas/iu-spend.md`. The rest of this plan is kept as history.
+
 **Goal:** usage-tracker pulls IU's own cost report (the self-service portal, the number that counts against
 the $500 employee cap, a **rolling 30-day window**, not a calendar month) every few hours. `make budget`
 then shows rolling30, headroom, can-spend-today, the next-7-day drop-off, the 7-day burn, and portal vs our
