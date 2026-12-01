@@ -185,12 +185,17 @@ export const claudeCodeCollector: Collector = {
 }
 
 /**
- * A transcript can vanish between the walk and this read (a factory worktree torn down mid-run): its bytes are gone,
- * so there is nothing to count. Any other stat failure still throws.
+ * The bytes of `file` from `from` to its current end, or null when there are none. A transcript can vanish between
+ * the walk and this read (a factory worktree torn down mid-run): its bytes are gone, so there is nothing to count. Any
+ * other failure still throws.
  */
-export function sizeIfPresent(file: string): number | null {
+export async function readNewBytes(file: string, from: number): Promise<Uint8Array | null> {
   try {
-    return statSync(file).size
+    const size = statSync(file).size
+    if (size <= from) return null
+    // Bytes, not characters: the offset is fed back to Bun.file().slice, and a line with multibyte text is longer in
+    // bytes than in characters (a character index undershot and made every poll re-read part of what it had consumed).
+    return new Uint8Array(await Bun.file(file).slice(from, size).arrayBuffer())
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
@@ -208,12 +213,9 @@ async function collectRoot(
   const files = await walkJsonlFiles(root)
   for (const file of files) {
     const from = offsets[file] ?? 0
-    const size = sizeIfPresent(file)
-    if (size === null || size <= from) continue
+    const chunk = await readNewBytes(file, from)
+    if (chunk === null) continue
 
-    // Bytes, not characters: the offset is fed back to Bun.file().slice, and a line with multibyte text is longer in
-    // bytes than in characters (a character index undershot and made every poll re-read part of what it had consumed).
-    const chunk = new Uint8Array(await Bun.file(file).slice(from, size).arrayBuffer())
     const lastNl = chunk.lastIndexOf(0x0a)
     if (lastNl === -1) continue // no complete line yet; revisit next run
 

@@ -8,7 +8,7 @@ import {
 } from '../models.ts'
 import { iumacLogsDir, iumacProjectsDir } from '../remote.ts'
 import type { Logger } from '../types.ts'
-import { claudeCodeCollector, setSyncOverrideForTest, sizeIfPresent } from './claude-code.ts'
+import { claudeCodeCollector, readNewBytes, setSyncOverrideForTest } from './claude-code.ts'
 
 // Integration coverage for the two-root walk: collectRoot() sharing one
 // Offsets map across hosts, per-record machine attribution, and the
@@ -1140,22 +1140,35 @@ describe('claude-code two-root collector', () => {
   })
 })
 
-describe('sizeIfPresent: a transcript deleted after the walk', () => {
-  test('returns the size of a file that exists', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'size-if-present-'))
+describe('readNewBytes: a transcript deleted after the walk', () => {
+  test('returns the bytes past the offset of a file that exists', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'read-new-bytes-'))
     try {
       const file = join(dir, 'agent-a1.jsonl')
-      writeFileSync(file, 'abc')
-      expect(sizeIfPresent(file)).toBe(3)
+      writeFileSync(file, 'abcdef')
+      expect(new TextDecoder().decode((await readNewBytes(file, 2)) ?? new Uint8Array())).toBe(
+        'cdef',
+      )
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  test('returns null for a file that vanished, instead of throwing', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'size-if-present-'))
+  test('returns null when nothing is past the offset', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'read-new-bytes-'))
     try {
-      expect(sizeIfPresent(join(dir, 'agent-gone.jsonl'))).toBeNull()
+      const file = join(dir, 'agent-a1.jsonl')
+      writeFileSync(file, 'abc')
+      expect(await readNewBytes(file, 3)).toBeNull()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('returns null for a file that vanished, instead of throwing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'read-new-bytes-'))
+    try {
+      expect(await readNewBytes(join(dir, 'agent-gone.jsonl'), 0)).toBeNull()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
