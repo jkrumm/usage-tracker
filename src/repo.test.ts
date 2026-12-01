@@ -142,6 +142,9 @@ describe('classifyRepo', () => {
     'photo-flow',
     'agent-workflows',
     'hermes-agent',
+    // leftover checkouts: still no repo
+    'clone',
+    'scratch-12',
   ])
   const H = '/Users/jkrumm'
   const TEAMCHAT = 'iu/epos-ai-teamchat-athena'
@@ -186,7 +189,7 @@ describe('classifyRepo', () => {
     ['claude-code token', { project: 'claude-code', workspace: 'private' }, null],
     ['cli token', { project: 'cli' }, null],
     ['throwaway clone', { source: 'gateway', project: 'clone', workspace: 'private' }, null],
-    ['throwaway scratch', { source: 'gateway', project: 'scratch-12', workspace: 'work' }, null],
+    ['throwaway scratch', { source: 'gateway', project: 'scratch-12', workspace: 'private' }, null],
     ['eval token', { project: 'eval' }, 'agent-workflows'],
     ['host token', { project: 'host' }, 'agent-workflows'],
     ['hermes token', { project: 'hermes' }, 'hermes-agent'],

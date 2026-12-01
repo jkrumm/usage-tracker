@@ -539,7 +539,7 @@ caller, origin, workflow, purpose)` tuples and the distinct `(model_raw, model)`
 of 1000. An UPDATE touches a row only when a value differs (a second run changes 0), changed records get a new `ingested_at` so Argo
 sees them, no cost column is ever written, a non-NULL workspace or `issue_id` is never overwritten, a NULL classification keeps the
 stored repo, except a stored throwaway directory name, which is erased (records and sessions; the agw gateway stamps the
-checkout's directory name, and the attribution guard would fail on it). Order: (1) that erase, rule a/b, model, session renames, (2) session evidence, (3) the evidence, then rule c/d for what is still
+checkout's directory name, and the attribution guard would fail on it); a `session_repo` verdict naming one becomes `none`. Order: (1) that erase, rule a/b, model, session renames, (2) session evidence, (3) the evidence, then rule c/d for what is still
 NULL, the workspace fill, `issue_id`, and `usage.flag_cutover_duplicates()`. Stages 1 and 3 are separate transactions (the transcript
 scan holds no row locks). `--dry-run` runs the same stages in one transaction and rolls it back; it prints the per-field change counts and
 the records and cost per repo before and after. The writer keeps a stored `repo`, `workspace` and `issue_id` when a collector reports NULL.

@@ -120,6 +120,7 @@ describePg('repairAttribution', () => {
 
   test('a stored throwaway directory name is erased from records and sessions', async () => {
     const session = await putSession('thrown', { repo: 'clone' })
+    await db`INSERT INTO usage.session_repo (session_id, repo, evidence) VALUES (${session}, 'clone', 'transcript-paths')`
     await put({ id: 'clone', source: 'gateway', session, project: 'clone', repo: 'clone' })
     await put({
       id: 'caller',
@@ -135,6 +136,9 @@ describePg('repairAttribution', () => {
     expect(
       Object.fromEntries(sessions.map((s: { k: string; repo: string | null }) => [s.k, s.repo])),
     ).toEqual({ 'gw-1': 'iris', thrown: null })
+    const verdicts =
+      await db`SELECT repo, evidence FROM usage.session_repo WHERE session_id = ${session}`
+    expect(verdicts[0]).toEqual({ repo: null, evidence: 'none' })
     expect((await run()).repo).toBe(0)
   })
 

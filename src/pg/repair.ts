@@ -255,7 +255,8 @@ async function applyTuples(db: Db, sql: string, rules: TupleRule[]): Promise<Par
 
 /**
  * A stored throwaway directory name (the gateway writes `repo` itself, from the checkout's name) is no repo: back to
- * NULL, so the later stages may fill what a caller or the session evidence says.
+ * NULL, so the later stages may fill what a caller or the session evidence says. A stored evidence verdict naming one
+ * becomes `none`, or stage 3 would write it back.
  */
 async function eraseThrowawayRepos(db: Db, c: Ctx): Promise<number> {
   const records = await count(
@@ -268,6 +269,9 @@ async function eraseThrowawayRepos(db: Db, c: Ctx): Promise<number> {
     `UPDATE usage.sessions s SET repo = NULL WHERE s.repo ~ $1 AND ${c.ses}`,
     [THROWAWAY_NAME.source],
   )
+  await db.unsafe(`UPDATE usage.session_repo SET repo = NULL, evidence = 'none' WHERE repo ~ $1`, [
+    THROWAWAY_NAME.source,
+  ])
   return records + sessions
 }
 
