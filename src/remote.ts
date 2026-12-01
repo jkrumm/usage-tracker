@@ -422,6 +422,11 @@ export async function iumacMachineLabel(): Promise<string> {
   return cachedLabel
 }
 
+/** Test seam: forget the memoised label so the next call re-resolves env, disk and probe. */
+export function resetIumacMachineLabelCache(): void {
+  cachedLabel = null
+}
+
 /**
  * Pure precedence resolver, split out from iumacMachineLabel so the ordering
  * (env > disk cache > probe > literal fallback) is unit-testable without

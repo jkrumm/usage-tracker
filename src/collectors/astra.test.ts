@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { iumacUsageJsonlDir } from '../remote.ts'
+import { iumacUsageJsonlDir, resetIumacMachineLabelCache } from '../remote.ts'
 import type { Logger } from '../types.ts'
 import { astraCollector } from './astra.ts'
 
@@ -26,6 +26,7 @@ describe('astra collector', () => {
     dir = mkdtempSync(join(tmpdir(), 'usage-tracker-astra-'))
     file = join(dir, 'astra.jsonl')
     process.env.USAGE_ASTRA_DIR = dir
+    process.env.USAGE_REMOTE_DIR = join(dir, 'no-mirror')
     // collect() now calls syncIumac() itself (see astra.ts) — hard-disable it
     // so these local-root tests never spawn a real ssh/rsync.
     process.env.USAGE_IUMAC_DISABLE = '1'
@@ -33,6 +34,7 @@ describe('astra collector', () => {
 
   afterEach(() => {
     delete process.env.USAGE_ASTRA_DIR
+    delete process.env.USAGE_REMOTE_DIR
     delete process.env.USAGE_IUMAC_DISABLE
     rmSync(dir, { recursive: true, force: true })
   })
@@ -185,6 +187,7 @@ describe('astra collector — iumac mirror', () => {
     remoteDir = mkdtempSync(join(tmpdir(), 'usage-tracker-astra-remote-'))
     process.env.USAGE_ASTRA_DIR = localDir
     process.env.USAGE_REMOTE_DIR = remoteDir
+    resetIumacMachineLabelCache()
     process.env.USAGE_IUMAC_MACHINE = 'MacBook Pro (Test)'
     process.env.USAGE_IUMAC_DISABLE = '1'
   })
@@ -196,6 +199,7 @@ describe('astra collector — iumac mirror', () => {
     delete process.env.USAGE_IUMAC_DISABLE
     rmSync(localDir, { recursive: true, force: true })
     rmSync(remoteDir, { recursive: true, force: true })
+    resetIumacMachineLabelCache()
   })
 
   test("reads both roots into one cursor; mirror rows carry the MacBook's machine, local rows leave it null", async () => {

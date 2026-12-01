@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { iumacCodexDir } from '../remote.ts'
+import { iumacCodexDir, resetIumacMachineLabelCache } from '../remote.ts'
 import type { Logger } from '../types.ts'
 import { codexCollector } from './codex.ts'
 
@@ -58,6 +58,7 @@ describe('codex collector', () => {
     mkdirSync(join(dir, '2026', '09', '08'), { recursive: true })
     file = join(dir, '2026', '09', '08', 'rollout-2026-09-08T18-59-25-sess-1.jsonl')
     process.env.USAGE_CODEX_SESSIONS_DIR = dir
+    process.env.USAGE_REMOTE_DIR = join(dir, 'no-mirror')
     // collect() now calls syncIumac() itself (see codex.ts) — hard-disable it
     // so these local-root tests never spawn a real ssh/rsync.
     process.env.USAGE_IUMAC_DISABLE = '1'
@@ -65,6 +66,7 @@ describe('codex collector', () => {
 
   afterEach(() => {
     delete process.env.USAGE_CODEX_SESSIONS_DIR
+    delete process.env.USAGE_REMOTE_DIR
     delete process.env.USAGE_IUMAC_DISABLE
     rmSync(dir, { recursive: true, force: true })
   })
@@ -239,11 +241,13 @@ describe('codex collector — malformed input', () => {
     mkdirSync(join(dir, '2026', '09', '08'), { recursive: true })
     file = join(dir, '2026', '09', '08', 'rollout-bad.jsonl')
     process.env.USAGE_CODEX_SESSIONS_DIR = dir
+    process.env.USAGE_REMOTE_DIR = join(dir, 'no-mirror')
     process.env.USAGE_IUMAC_DISABLE = '1'
   })
 
   afterEach(() => {
     delete process.env.USAGE_CODEX_SESSIONS_DIR
+    delete process.env.USAGE_REMOTE_DIR
     delete process.env.USAGE_IUMAC_DISABLE
     rmSync(dir, { recursive: true, force: true })
   })
@@ -348,6 +352,7 @@ describe('codex collector — iumac mirror', () => {
     remoteDir = mkdtempSync(join(tmpdir(), 'usage-tracker-codex-remote-'))
     process.env.USAGE_CODEX_SESSIONS_DIR = localDir
     process.env.USAGE_REMOTE_DIR = remoteDir
+    resetIumacMachineLabelCache()
     process.env.USAGE_IUMAC_MACHINE = 'MacBook Pro (Test)'
     process.env.USAGE_IUMAC_DISABLE = '1'
   })
@@ -359,6 +364,7 @@ describe('codex collector — iumac mirror', () => {
     delete process.env.USAGE_IUMAC_DISABLE
     rmSync(localDir, { recursive: true, force: true })
     rmSync(remoteDir, { recursive: true, force: true })
+    resetIumacMachineLabelCache()
   })
 
   test("reads both roots into one cursor; mirror rows carry the MacBook's machine, local rows leave it null", async () => {
