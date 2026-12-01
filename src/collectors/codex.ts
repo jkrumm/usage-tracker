@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { iumacCodexDir, iumacMachineLabel, syncIumac } from '../remote.ts'
@@ -150,7 +150,7 @@ async function collectFile(
   machine: string | null,
   log: Logger,
 ): Promise<{ records: UsageRecord[]; state: FileState }> {
-  const chunk = await readNewLines(file, state.offset, statSync(file).size)
+  const chunk = await readNewLines(file, state.offset)
   if (!chunk) return { records: [], state }
 
   const records: UsageRecord[] = []

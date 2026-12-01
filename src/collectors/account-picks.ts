@@ -71,7 +71,7 @@ export async function collectPicks(sql: SQL, opts: { full?: boolean } = {}): Pro
   let from = opts.full ? 0 : Number.parseInt((await loadCursor(sql, CURSOR_KEY)) ?? '0', 10) || 0
   if (size < from) from = 0 // truncated or rotated
 
-  const chunk = await readNewLines(path, from, size)
+  const chunk = await readNewLines(path, from)
   const offset = chunk?.offset ?? from
 
   const machine = currentMachine()

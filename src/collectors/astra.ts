@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { iumacMachineLabel, iumacUsageJsonlDir, syncIumac } from '../remote.ts'
@@ -125,8 +125,7 @@ async function collectRoot(
     if (skipPrefix && file.startsWith(skipPrefix)) continue
 
     const state = cursor[file] ?? { offset: 0 }
-    const size = statSync(file).size
-    const chunk = await readNewLines(file, state.offset, size)
+    const chunk = await readNewLines(file, state.offset)
     if (!chunk) continue
 
     for (const line of chunk.lines) {

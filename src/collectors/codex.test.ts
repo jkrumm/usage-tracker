@@ -303,6 +303,24 @@ describe('codex collector — malformed input', () => {
     expect(records.map((r) => r.sourceId)).toEqual(['resp-1'])
   })
 
+  test('a rollout deleted after the walk is skipped and the other one still counted', async () => {
+    const other = join(dir, '2026', '09', '08', 'rollout-other.jsonl')
+    // Cached exceeds input, so reading either file warns: the hook that deletes the one not read yet.
+    const usage = { input_tokens: 1, cached_input_tokens: 2, output_tokens: 1, total_tokens: 2 }
+    writeFileSync(file, tokenUsage('resp-a', usage))
+    writeFileSync(other, tokenUsage('resp-b', usage))
+    process.env.USAGE_REMOTE_DIR = join(dir, 'no-mirror') // keep this host's real mirror out of the count
+    const deleting: Logger = {
+      ...capturing,
+      warn: (m) => rmSync(m.includes('resp-a') ? other : file, { force: true }),
+    }
+
+    const { records } = await codexCollector.collect({ cursor: null, full: false, log: deleting })
+
+    delete process.env.USAGE_REMOTE_DIR
+    expect(records).toHaveLength(1)
+  })
+
   test('a corrupted cursor falls back to a full re-read', async () => {
     writeFileSync(
       file,

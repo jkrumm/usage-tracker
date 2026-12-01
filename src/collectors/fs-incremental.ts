@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -35,22 +36,33 @@ export async function walkJsonlFiles(root: string, nested = false): Promise<stri
 }
 
 /**
- * The complete lines in `file` after byte `from`, plus the offset to persist.
+ * The complete lines in `file` after byte `from`, plus the byte offset to persist.
  *
  * Returns null when there is nothing new or only a half-written trailing line
  * (a LaunchAgent tick landing mid-append) — the caller then holds its offset
- * and revisits next run, rather than parsing a truncated record.
+ * and revisits next run, rather than parsing a truncated record. Also null for
+ * a file deleted since the walk listed it: its bytes are gone, so there is
+ * nothing to count. Any other failure still throws.
  */
 export async function readNewLines(
   file: string,
   from: number,
-  size: number,
 ): Promise<{ lines: string[]; offset: number } | null> {
-  if (size <= from) return null
+  let chunk: Uint8Array
+  try {
+    const size = statSync(file).size
+    if (size <= from) return null
+    chunk = await Bun.file(file).slice(from, size).bytes()
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
 
-  const chunk = await Bun.file(file).slice(from, size).text()
-  const lastNl = chunk.lastIndexOf('\n')
+  // The newline is searched in the bytes: the offset is fed back to slice(), and a character index undershoots it
+  // after multibyte text.
+  const lastNl = chunk.lastIndexOf(0x0a)
   if (lastNl === -1) return null
 
-  return { lines: chunk.slice(0, lastNl).split('\n'), offset: from + lastNl + 1 }
+  const complete = new TextDecoder().decode(chunk.subarray(0, lastNl))
+  return { lines: complete.split('\n'), offset: from + lastNl + 1 }
 }

@@ -255,3 +255,40 @@ describe('astra collector — iumac mirror', () => {
     expect(records.map((r) => r.sourceId)).toEqual(['local-resp'])
   })
 })
+
+describe('astra collector — vanished file', () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'usage-tracker-astra-gone-'))
+    mkdirSync(join(dir, 'a'))
+    mkdirSync(join(dir, 'b'))
+    process.env.USAGE_ASTRA_DIR = dir
+    process.env.USAGE_REMOTE_DIR = join(dir, 'no-mirror') // keep this host's real mirror out of the count
+    process.env.USAGE_IUMAC_DISABLE = '1'
+  })
+
+  afterEach(() => {
+    delete process.env.USAGE_ASTRA_DIR
+    delete process.env.USAGE_REMOTE_DIR
+    delete process.env.USAGE_IUMAC_DISABLE
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a file deleted after the walk is skipped and the other one still counted', async () => {
+    const first = join(dir, 'a', 'astra.jsonl')
+    const second = join(dir, 'b', 'astra.jsonl')
+    // Cached exceeds input, so reading either file warns: the hook that deletes the one not read yet.
+    const row = { input_tokens: 1, cached_tokens: 2 }
+    writeFileSync(first, line({ ...row, request_id: 'resp-a' }))
+    writeFileSync(second, line({ ...row, request_id: 'resp-b' }))
+    const deleting: Logger = {
+      ...log,
+      warn: (m) => rmSync(m.includes('resp-a') ? second : first, { force: true }),
+    }
+
+    const { records } = await astraCollector.collect({ cursor: null, full: false, log: deleting })
+
+    expect(records).toHaveLength(1)
+  })
+})
