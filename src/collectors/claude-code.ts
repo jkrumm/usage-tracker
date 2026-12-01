@@ -184,6 +184,19 @@ export const claudeCodeCollector: Collector = {
   },
 }
 
+/**
+ * A transcript can vanish between the walk and this read (a factory worktree torn down mid-run): its bytes are gone,
+ * so there is nothing to count. Any other stat failure still throws.
+ */
+export function sizeIfPresent(file: string): number | null {
+  try {
+    return statSync(file).size
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+}
+
 async function collectRoot(
   root: string,
   offsets: Offsets,
@@ -194,9 +207,9 @@ async function collectRoot(
 ): Promise<void> {
   const files = await walkJsonlFiles(root)
   for (const file of files) {
-    const size = statSync(file).size
     const from = offsets[file] ?? 0
-    if (size <= from) continue
+    const size = sizeIfPresent(file)
+    if (size === null || size <= from) continue
 
     // Bytes, not characters: the offset is fed back to Bun.file().slice, and a line with multibyte text is longer in
     // bytes than in characters (a character index undershot and made every poll re-read part of what it had consumed).

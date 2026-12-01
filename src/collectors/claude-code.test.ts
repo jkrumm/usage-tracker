@@ -8,7 +8,7 @@ import {
 } from '../models.ts'
 import { iumacLogsDir, iumacProjectsDir } from '../remote.ts'
 import type { Logger } from '../types.ts'
-import { claudeCodeCollector, setSyncOverrideForTest } from './claude-code.ts'
+import { claudeCodeCollector, setSyncOverrideForTest, sizeIfPresent } from './claude-code.ts'
 
 // Integration coverage for the two-root walk: collectRoot() sharing one
 // Offsets map across hosts, per-record machine attribution, and the
@@ -1137,5 +1137,27 @@ describe('claude-code two-root collector', () => {
         ['toolu_z', 'zeta'],
       ])
     })
+  })
+})
+
+describe('sizeIfPresent: a transcript deleted after the walk', () => {
+  test('returns the size of a file that exists', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'size-if-present-'))
+    try {
+      const file = join(dir, 'agent-a1.jsonl')
+      writeFileSync(file, 'abc')
+      expect(sizeIfPresent(file)).toBe(3)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('returns null for a file that vanished, instead of throwing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'size-if-present-'))
+    try {
+      expect(sizeIfPresent(join(dir, 'agent-gone.jsonl'))).toBeNull()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
