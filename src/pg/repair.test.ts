@@ -118,6 +118,26 @@ describePg('repairAttribution', () => {
     expect((await rec('nothing', 'litellm')).repo).toBeNull()
   })
 
+  test('a stored throwaway directory name is erased from records and sessions', async () => {
+    const session = await putSession('thrown', { repo: 'clone' })
+    await put({ id: 'clone', source: 'gateway', session, project: 'clone', repo: 'clone' })
+    await put({
+      id: 'caller',
+      source: 'gateway',
+      project: 'scratch-7',
+      repo: 'scratch-7',
+      detail: { caller: 'iris', session: 'gw-1' },
+    })
+    await run()
+    expect((await rec('clone', 'gateway')).repo).toBeNull()
+    expect((await rec('caller', 'gateway')).repo).toBe('iris')
+    const sessions = await db`SELECT source_session_id AS k, repo FROM usage.sessions ORDER BY 1`
+    expect(
+      Object.fromEntries(sessions.map((s: { k: string; repo: string | null }) => [s.k, s.repo])),
+    ).toEqual({ 'gw-1': 'iris', thrown: null })
+    expect((await run()).repo).toBe(0)
+  })
+
   test('workspace is derived only when NULL', async () => {
     await put({ id: 'iu', project: '/Users/x/IuRoot/epos-tool-athena' })
     await put({ id: 'src', project: '/Users/x/SourceRoot/argo' })

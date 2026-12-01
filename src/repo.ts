@@ -17,12 +17,16 @@ import { join } from 'node:path'
 //   /Users/<any>/IuRoot/worktrees/tool-b             -> iu/epos-tool-athena  (branch worktree: prefix table below)
 //   bare SourceRoot / IuRoot, empty, anything else   -> null
 //
-// Dot-directories (.hermes-wt, .wt) and numbered throwaway directories (`scratch-1636`) are scratch space and temp paths
-// belong to no repo: null.
+// Dot-directories (.hermes-wt, .wt) and throwaway directory names (`scratch-1636`, `clone`) are scratch space and temp
+// paths belong to no repo: null.
 
 const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([^/]+))?/
-/** A throwaway working directory directly under a root (`SourceRoot/scratch-<n>`): it is deleted after use, so it is never a repo. */
-const THROWAWAY_DIR = /^scratch-\d+$/
+/**
+ * The name of a throwaway working directory (`scratch-<n>`, a temporary `git clone <url> clone`): never a repo, as a
+ * directory under a root or as a bare slug (the agw gateway stamps the checkout's directory name). The repair pass
+ * erases a stored repo that matches, so the pattern must stay valid in both JavaScript and Postgres.
+ */
+export const THROWAWAY_NAME = /^(?:scratch-\d+|clone)$/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
 const IU_WIP =
@@ -189,7 +193,7 @@ export function normalizeRepo(project: string | null | undefined): string | null
   const m = ROOT.exec(project.trim())
   if (!m) return null
   const [, root, dir, sub] = m
-  if (!dir || dir.startsWith('.') || THROWAWAY_DIR.test(dir)) return null
+  if (!dir || dir.startsWith('.') || THROWAWAY_NAME.test(dir)) return null
   if (dir === 'worktrees') {
     if (!sub || sub.startsWith('.')) return null
     if (root === 'SourceRoot') return sub
@@ -255,7 +259,7 @@ export interface RepoInput {
 }
 
 function bareSlug(slug: string, workspace: string | null, known: KnownRepos): string | null {
-  if (NON_REPO_SLUGS.has(slug)) return null
+  if (NON_REPO_SLUGS.has(slug) || THROWAWAY_NAME.test(slug)) return null
   const alias = SLUG_ALIASES[slug]
   if (alias) return alias
   if (IU_SLUGS.has(slug) || known.has(`iu/${slug}`)) return `iu/${slug}`

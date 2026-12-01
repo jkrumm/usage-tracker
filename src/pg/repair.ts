@@ -1,7 +1,14 @@
 import type { SQL } from 'bun'
 import { normalizeModel } from '../models.ts'
 import { baseModel } from '../prices/aliases.ts'
-import { classifyRepo, issueFromPath, renameRepo, workspaceFor, type KnownRepos } from '../repo.ts'
+import {
+  classifyRepo,
+  issueFromPath,
+  renameRepo,
+  THROWAWAY_NAME,
+  workspaceFor,
+  type KnownRepos,
+} from '../repo.ts'
 import {
   resolveSessionRepos,
   saveSessionRepos,
@@ -15,7 +22,7 @@ import { payload } from './writer.ts'
 // usage.records and usage.sessions from the verbatim columns (project_raw, model_raw, lane_detail) with the current rules, so a
 // changed rule or a source that bypasses the writer (the agw gateway, agent-workflows) is corrected after the fact:
 //
-//   stage 1   gateway sessions (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
+//   stage 1   erase a stored repo that is a throwaway directory name, gateway sessions (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
 //             normalization over the distinct (model_raw, model) pairs, session renames, issue from worktree paths
 //   stage 2   session evidence (src/pg/session-repo.ts) for sessions that still have no repo, saved in usage.session_repo
 //   stage 3   the evidence, then rule c/d for what is still NULL, workspace fill, issue from the sessions, and the
@@ -26,7 +33,7 @@ import { payload } from './writer.ts'
 // transcript: the stage 2 scan only selects claude-code sessions.
 //
 // Set-based over distinct tuples, idempotent (an UPDATE only touches a row whose values differ), never touches a cost
-// column, never overwrites a non-NULL workspace or issue_id, never erases a repo. Changed records get a new `ingested_at`
+// column, never overwrites a non-NULL workspace or issue_id, never erases a repo (a throwaway name is none). Changed records get a new `ingested_at`
 // so a reader that syncs by it sees the correction. A dry run does the same inside a transaction it rolls back.
 
 /** An ongoing pass looks at this many days; `full` at everything. */
@@ -247,6 +254,24 @@ async function applyTuples(db: Db, sql: string, rules: TupleRule[]): Promise<Par
 }
 
 /**
+ * A stored throwaway directory name (the gateway writes `repo` itself, from the checkout's name) is no repo: back to
+ * NULL, so the later stages may fill what a caller or the session evidence says.
+ */
+async function eraseThrowawayRepos(db: Db, c: Ctx): Promise<number> {
+  const records = await count(
+    db,
+    `UPDATE usage.records r SET repo = NULL, ingested_at = ${c.now} WHERE r.repo ~ $1 AND ${c.rec}`,
+    [THROWAWAY_NAME.source],
+  )
+  const sessions = await count(
+    db,
+    `UPDATE usage.sessions s SET repo = NULL WHERE s.repo ~ $1 AND ${c.ses}`,
+    [THROWAWAY_NAME.source],
+  )
+  return records + sessions
+}
+
+/**
  * Gateway sessions: one `usage.sessions` row per `lane_detail.session` key of the unlinked `gateway` records (rows with
  * no key, e.g. modelpick and hermes calls, stay unlinked). Lane = the earliest row's, every other attribute its first
  * non-NULL value in time order; an existing session only widens its span and fills NULL attributes. Then the records get
@@ -462,6 +487,7 @@ async function run(
   const gateway = { sessions: 0, records: 0 }
 
   await atomic(async (tx) => {
+    counts.repo += await eraseThrowawayRepos(tx, c)
     Object.assign(gateway, await repairGatewaySessions(tx, c))
     add(counts, await applyTuples(tx, stage1Sql(c), await tupleRules(tx, c, 'ab', opts.known)))
     counts.model += await repairModels(tx, c)

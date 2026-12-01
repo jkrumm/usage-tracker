@@ -65,6 +65,7 @@ describe('normalizeRepo', () => {
     expect(normalizeRepo('/Users/jkrumm/SourceRoot/scratch-1636')).toBeNull()
     expect(normalizeRepo('/Users/jkrumm/SourceRoot/scratch-1636/sub')).toBeNull()
     expect(normalizeRepo('/Users/jkrumm/SourceRoot/dispatch-scratch')).toBe('dispatch-scratch')
+    expect(normalizeRepo('/Users/jkrumm/SourceRoot/clone')).toBeNull()
     expect(normalizeRepo('/Users/jkrumm')).toBeNull()
     expect(normalizeRepo('/private/tmp/wt-1511')).toBeNull()
     expect(normalizeRepo('athena-teamchat')).toBeNull()
@@ -184,6 +185,8 @@ describe('classifyRepo', () => {
     ['unknown private slug', { project: 'nowhere', workspace: 'private' }, null],
     ['claude-code token', { project: 'claude-code', workspace: 'private' }, null],
     ['cli token', { project: 'cli' }, null],
+    ['throwaway clone', { source: 'gateway', project: 'clone', workspace: 'private' }, null],
+    ['throwaway scratch', { source: 'gateway', project: 'scratch-12', workspace: 'work' }, null],
     ['eval token', { project: 'eval' }, 'agent-workflows'],
     ['host token', { project: 'host' }, 'agent-workflows'],
     ['hermes token', { project: 'hermes' }, 'hermes-agent'],

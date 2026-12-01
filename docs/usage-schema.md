@@ -140,7 +140,7 @@ workflow therefore shows up under its own name until a rule folds it; change the
   anything else NULL). `classifyRepo({ project, workspace, source, caller, origin, workflow, purpose, evidence })` is the one classifier the
   writer and the repair pass call, first hit wins: (a) the project path (also `~/.hermes/hermes-agent`, and the two
   `prometheus-scripts/wip` folders that are teamchat work); (b) a bare project slug: a token that is no repo (`claude-code`,
-  `cli`, `cron`) falls through, `eval`/`host` are `agent-workflows`, `hermes` is `hermes-agent`, `athena-context-poc`,
+  `cli`, `cron`) or a throwaway directory name (`scratch-<n>`, `clone`; `THROWAWAY_NAME`) falls through, `eval`/`host` are `agent-workflows`, `hermes` is `hermes-agent`, `athena-context-poc`,
   `waves-2026-10-22-teamchat`, `athena-teamchat` are the teamchat repo, `workspace = work` or a slug of the IU list is `iu/<slug>`,
   anything else is the slug when it is a known repo; then the session evidence (below); (c) the source's owner (`hermes`,
   `athena-teamchat`, the `*-gateway` sources, `modelpick`, `argo`; the audio and image variants fold into their gateway;
@@ -538,7 +538,8 @@ Set-based over distinct value tuples: the mapping is computed in TypeScript for 
 caller, origin, workflow, purpose)` tuples and the distinct `(model_raw, model)` pairs, then applied with `jsonb_to_recordset` joins in batches
 of 1000. An UPDATE touches a row only when a value differs (a second run changes 0), changed records get a new `ingested_at` so Argo
 sees them, no cost column is ever written, a non-NULL workspace or `issue_id` is never overwritten, a NULL classification keeps the
-stored repo. Order: (1) rule a/b, model, session renames, (2) session evidence, (3) the evidence, then rule c/d for what is still
+stored repo, except a stored throwaway directory name, which is erased (records and sessions; the agw gateway stamps the
+checkout's directory name, and the attribution guard would fail on it). Order: (1) that erase, rule a/b, model, session renames, (2) session evidence, (3) the evidence, then rule c/d for what is still
 NULL, the workspace fill, `issue_id`, and `usage.flag_cutover_duplicates()`. Stages 1 and 3 are separate transactions (the transcript
 scan holds no row locks). `--dry-run` runs the same stages in one transaction and rolls it back; it prints the per-field change counts and
 the records and cost per repo before and after. The writer keeps a stored `repo`, `workspace` and `issue_id` when a collector reports NULL.
