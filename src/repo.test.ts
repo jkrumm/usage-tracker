@@ -145,6 +145,7 @@ describe('classifyRepo', () => {
     // leftover checkouts: still no repo
     'clone',
     'scratch-12',
+    'oc-trial-dir',
   ])
   const H = '/Users/jkrumm'
   const TEAMCHAT = 'iu/epos-ai-teamchat-athena'
