@@ -6,7 +6,7 @@ import openRouterSnapshot from './fixtures/openrouter-snapshot.json'
 import { OPENROUTER_PREFIX, type SyncDeps } from './sync.ts'
 
 // Committed catalog fixtures (the keys our aliases reference, copied from the live files) so no test touches the
-// network. The litellm snapshot is the 2026-10-30 download.
+// network. The litellm snapshot is the 2026-10-30 download; gpt-6.2-sol and gpt-6.2-astra were copied from the 2026-12-03 read.
 
 export const LITELLM_FIXTURE = litellmSnapshot as Record<string, unknown>
 export const OPENROUTER_FIXTURE = openRouterSnapshot.data as OpenRouterModel[]
