@@ -140,7 +140,7 @@ workflow therefore shows up under its own name until a rule folds it; change the
   anything else NULL). `classifyRepo({ project, workspace, source, caller, origin, workflow, purpose, evidence })` is the one classifier the
   writer and the repair pass call, first hit wins: (a) the project path (also `~/.hermes/hermes-agent`, and the two
   `prometheus-scripts/wip` folders that are teamchat work); (b) a bare project slug: a token that is no repo (`claude-code`,
-  `cli`, `cron`) or a throwaway directory name (`scratch-<n>`, `clone`; `THROWAWAY_NAME`) falls through, `eval`/`host` are `agent-workflows`, `hermes` is `hermes-agent`, `athena-context-poc`,
+  `cli`, `cron`) or a throwaway directory name (`scratch-<n>`, `clone`, `oc-trial-dir`; `THROWAWAY_NAME`) falls through, `eval`/`host` are `agent-workflows`, `hermes` is `hermes-agent`, `athena-context-poc`,
   `waves-2026-10-22-teamchat`, `athena-teamchat` are the teamchat repo, `workspace = work` or a slug of the IU list is `iu/<slug>`,
   anything else is the slug when it is a known repo; then the session evidence (below); (c) the source's owner (`hermes`,
   `athena-teamchat`, the `*-gateway` sources, `modelpick`, `argo`; the audio and image variants fold into their gateway;

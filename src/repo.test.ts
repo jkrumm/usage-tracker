@@ -190,6 +190,7 @@ describe('classifyRepo', () => {
     ['cli token', { project: 'cli' }, null],
     ['throwaway clone', { source: 'gateway', project: 'clone', workspace: 'private' }, null],
     ['throwaway scratch', { source: 'gateway', project: 'scratch-12', workspace: 'private' }, null],
+    ['throwaway trial', { source: 'gateway', project: 'oc-trial-dir', workspace: 'private' }, null],
     ['eval token', { project: 'eval' }, 'agent-workflows'],
     ['host token', { project: 'host' }, 'agent-workflows'],
     ['hermes token', { project: 'hermes' }, 'hermes-agent'],
