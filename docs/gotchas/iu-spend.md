@@ -22,6 +22,10 @@
   authoritative (a reported cost is never repriced by the model). Re-reads three days behind the newest row because turns mutate until ended. No text is
   read, only counts. `block_results`/`quality_reports`/`artifact_audits` cost columns are cents and
   ignored. The relay is the only holder of the team key, so the whole source is the team key's.
+  **Dormant since 2026-11-24** (`staleAfterHours: null`): the teamchat was retired as a mini service (dotfiles
+  `3ad5881`) and writes rows only while someone runs it by hand. Other producers hold the team key (the team's PR review
+  rollout scripts read the same ref), so since then most of that key's spend shows only as the portal-vs-tracked gap
+  (`make budget KEY=athena-team`). A revived service gets its cadence back.
   The build phase (2026-10-22..25, ~15.6 USD, evals through chat-api included) lives in the archived SQLite
   (`~/.local/share/teamchat/archive/chat.db.pre-athena-20261026.sqlite`, `ATHENA_ARCHIVE_DB`), read once as
   `sqlite-turn:`/`sqlite-title:` ids (cursor flag `archived`, `--full` re-reads). **Team-key spend still not

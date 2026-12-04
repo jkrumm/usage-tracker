@@ -236,7 +236,7 @@ function readArchive(path: string): AthenaRow[] {
 export function athenaTeamchatCollector(query: AthenaQuery = psqlQuery): Collector {
   return {
     source: 'athena-teamchat',
-    staleAfterHours: 168, // a quiet week is not a broken source
+    staleAfterHours: null, // retired as a service 2026-11-24, run by hand: silence is normal
     workspace: 'work',
 
     available: () =>
