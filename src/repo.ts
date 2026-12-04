@@ -17,16 +17,17 @@ import { join } from 'node:path'
 //   /Users/<any>/IuRoot/worktrees/tool-b             -> iu/epos-tool-athena  (branch worktree: prefix table below)
 //   bare SourceRoot / IuRoot, empty, anything else   -> null
 //
-// Dot-directories (.hermes-wt, .wt) and throwaway directory names (`scratch-1636`, `clone`, `oc-trial-dir`)
+// Dot-directories (.hermes-wt, .wt) and throwaway directory names (`scratch-1636`, `clone`, `oc-trial-dir`, `work`)
 // are scratch space, and temp paths belong to no repo: null.
 
 const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([^/]+))?/
 /**
  * The name of a throwaway working directory (`scratch-<n>`, a temporary `git clone <url> clone`, the `oc-trial-dir` of an
- * OpenCode trial): never a repo, as a directory under a root or as a bare slug (the agw gateway stamps the checkout's
- * directory name). The repair pass erases a stored repo that matches, so the pattern must stay valid in both JavaScript and Postgres.
+ * OpenCode trial, the `work` directory of an OpenCode probe): never a repo, as a directory under a root or as a bare slug
+ * (the agw gateway stamps the checkout's directory name). The repair pass erases a stored repo that matches, so the pattern
+ * must stay valid in both JavaScript and Postgres.
  */
-export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir)$/
+export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|work)$/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
 const IU_WIP =
