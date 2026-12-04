@@ -146,6 +146,7 @@ describe('classifyRepo', () => {
     'clone',
     'scratch-12',
     'oc-trial-dir',
+    'work',
   ])
   const H = '/Users/jkrumm'
   const TEAMCHAT = 'iu/epos-ai-teamchat-athena'
