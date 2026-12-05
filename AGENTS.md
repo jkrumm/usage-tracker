@@ -60,10 +60,7 @@ push step.
 - `src/budget.ts` — `make budget`: the IU cap report (rolling 30 days per key, portal vs tracked per day and model,
   `--explain <model>`) over `usage.iu_portal_cost` / `iu_portal_total` and `usage.records` (`billing='api_key'`).
 - `src/reprice.ts` — `make reprice`: one set-based `UPDATE usage.records ... FROM LATERAL usage.compute_cost(...)`.
-- `scripts/backfill-argo.ts` (`make backfill-argo`, `DRYRUN=1`, insert-only unless `OVERWRITE=`), `scripts/backfill-proof.ts`, `src/backfill.ts` — the one-off, re-runnable
-  history backfill of Argo's `argo.usage_record` (dumped read-only over ssh into `~/.local/share/usage-tracker/backfill/`) and the SQLite
-  archive into `usage.records` / `usage.sessions`; it writes the proof `docs/backfill/<date>-argo-usage-record.md`.
-  `scripts/import-sqlite-state.ts` (`make import-sqlite-state`), `src/backfill-state.ts` — the archive's state tables into `usage.*`.
+- Backfill scripts and archive state import: see the backfill gotcha in `docs/gotchas/ingest-and-reports.md`.
 - `launchd/install-agent.sh` — renders and (re)loads the LaunchAgent; `launchd/reload-lib.sh` (sourced by all three installers) waits out the async `bootout` and retries `bootstrap`.
 - `docs/collectors.md` — per-collector mechanics and sharp edges.
 

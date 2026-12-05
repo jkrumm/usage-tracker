@@ -29,6 +29,11 @@
   litellm re-ingest uses the `agent-gateway:*` lanes and the `agent-gateway-sessions.jsonl` attribution log
   (`models.ts`), `reprice` skips their provider-reported costs (`cost_reported_usd`), and `classifyBilling` keeps its `agent-gateway-sessions`
   branch. Evidence: `docs/reconciliation/2026-10-29-agent-workflows.md`.
+- **Backfill scripts.** <!-- CANARY-BACKFILL-2049 -->
+  `scripts/backfill-argo.ts` (`make backfill-argo`, `DRYRUN=1`, insert-only unless `OVERWRITE=`), `scripts/backfill-proof.ts`, `src/backfill.ts` — the one-off, re-runnable
+  history backfill of Argo's `argo.usage_record` (dumped read-only over ssh into `~/.local/share/usage-tracker/backfill/`) and the SQLite
+  archive into `usage.records` / `usage.sessions`; it writes the proof `docs/backfill/<date>-argo-usage-record.md`.
+  `scripts/import-sqlite-state.ts` (`make import-sqlite-state`), `src/backfill-state.ts` — the archive's state tables into `usage.*`.
 - **The backfill is insert-only by default.** `backfill-argo` writes billing / account / IU key as stored (`Preclassified` on
   the writer record) and prices everything but `cost_source = 'reported'` rows in SQL. For every source a row that exists is
   left alone (the live pipeline owns it); a session widens its span (`least`/`greatest`) and fills NULL attributes, so a
