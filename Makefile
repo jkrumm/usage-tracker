@@ -7,9 +7,11 @@ REPORT_LABEL := com.jkrumm.usage-tracker-report
 # Tests: the Postgres suites choose their admin connection in src/pg/testing.ts (the unix socket of the mini's cluster,
 # or USAGE_TEST_PG_URL / USAGE_TEST_PG_USER+PASSWORD over TCP); with none they skip visibly.
 # ARGS (make test ARGS=src/prices) reaches the shell as an environment variable, never spliced into the command text.
+# --parallel=4: 4 worker processes cut the suite from ~14 s to ~7 s (measured, 658 tests); every Postgres suite owns a random
+# scratch database, so workers never share state. Raise it only with a measurement: the test slot is shared.
 export ARGS
 define RUN_TESTS
-@bun test $$ARGS
+@bun test --parallel=4 $$ARGS
 endef
 
 help: ## Show this help
