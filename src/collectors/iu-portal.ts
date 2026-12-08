@@ -221,7 +221,8 @@ async function resolvePortalModels(sql: SQL): Promise<void> {
   const rows =
     await sql`SELECT DISTINCT model_raw, model FROM usage.records WHERE billing = 'api_key' AND model IS NOT NULL`
   for (const r of rows) {
-    const norm = String(r.model)
+    // The gateway writes its own rows, so a stored model can still carry a prefix the repair pass has not removed yet.
+    const norm = normalizeModel(String(r.model)) ?? String(r.model)
     known.set(alnum(norm), norm)
     if (r.model_raw) known.set(alnum(String(r.model_raw)), norm)
     const viaRaw = r.model_raw ? normalizeModel(String(r.model_raw)) : null

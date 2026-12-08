@@ -121,6 +121,12 @@ describePg('collectPortal (Postgres)', () => {
     })
   })
 
+  test("maps a label to the normalized model while a gateway row still holds a 'global.' name", async () => {
+    await db`UPDATE usage.records SET model = 'global.anthropic.claude-haiku-5-5', model_raw = 'claude-haiku-5-5-eu'`
+    await collectPortal(db, { keys: PERSONAL, now: NOW, fetch: async () => ok(daily, monthly) })
+    expect((await cost())[0]).toMatchObject({ model: 'claude-haiku-5-5' })
+  })
+
   test('writes the schema-1 latest.json on success (dir created) and leaves it on failure', async () => {
     expect(existsSync(latestFile())).toBe(false)
     await collectPortal(db, { keys: PERSONAL, now: NOW, fetch: async () => ok(daily, monthly) })
