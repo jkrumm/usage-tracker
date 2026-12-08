@@ -239,6 +239,16 @@ describePg('usage.records write path', () => {
     })
   })
 
+  test('pplx-decider-v1-27b has no catalog key and prices from its override', async () => {
+    await upsertRecords(await ready(), 'email-gateway', [
+      rec('pplx_1', { model: 'pplx-decider-v1-27b', inputTokens: 1e6 }),
+    ])
+    expect(await one('email-gateway', 'pplx_1')).toMatchObject({
+      cost: 0.04,
+      cost_source: 'override',
+    })
+  })
+
   test('gpt-5.6-terra reasoning is unbilled before 2026-10-16T08:55Z: kept in raw, zero in the column', async () => {
     await upsertRecords(await ready(), 'hermes', [
       rec('rf_before', {

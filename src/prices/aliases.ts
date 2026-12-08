@@ -6,8 +6,9 @@ import type { SQL } from 'bun'
 // where the catalog has no first-party key (OpenRouter keys are written `openrouter:<id>`).
 //
 // Models deliberately without an alias (the cost stays NULL until a price exists): audio/speech/image models
-// (not token-priced), `<synthetic>`, unnamed ids (v3, decision-1, clef, flash-v2.5, pplx-decider-v1-27b) and
+// (not token-priced), `<synthetic>`, unnamed ids (v3, decision-1, clef, flash-v2.5) and
 // test strings. Their rows keep cost_source 'none' or the provider-reported cost.
+// pplx-decider-v1-27b has no alias either (no catalog key): a usage.price_overrides row prices it (migration 0027).
 
 export type MatchedBy = 'exact' | 'suffix' | 'data' | 'manual'
 export interface Alias {

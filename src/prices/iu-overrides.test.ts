@@ -60,7 +60,8 @@ describePg('0005 price_overrides_iu', () => {
   test('every row names its measurement and the IU-measured ones supersede the catalog', async () => {
     const sql = await pg.sql()
     const rows =
-      await sql`SELECT model, supersedes_prices, reason, valid_to FROM usage.price_overrides ORDER BY model`
+      await sql`SELECT model, supersedes_prices, reason, valid_to FROM usage.price_overrides
+                WHERE model <> 'pplx-decider-v1-27b' ORDER BY model` // 0027's row is not one of 0005's
     const priced = new Set(
       OLD_PRICING_COSTS.filter(([, , usd]) => usd !== null).map(([model]) => model),
     )

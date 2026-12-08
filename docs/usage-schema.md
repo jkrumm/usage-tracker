@@ -159,7 +159,7 @@ workflow therefore shows up under its own name until a rule folds it; change the
   change it, `make repair FULL=1`. `workspace`, when the collector gave none, follows the path (`IuRoot` -> work, `SourceRoot` ->
   private) else the repo (`iu/*` -> work, any other -> private); a stored workspace is never overwritten.
 - **model:** the writer's `model` is `baseModel(normalizeModel(raw))`: `normalizeModel` lowercases and strips the provider path, `-eu` and a
-  dated suffix, `baseModel` (`src/prices/aliases.ts`) a context flag (`claude-sonnet-5[1m]` is `claude-sonnet-5`). It also strips the `openai.`, `eu.anthropic.` and
+  dated suffix, `baseModel` (`src/prices/aliases.ts`) a context flag (`claude-sonnet-5[1m]` is `claude-sonnet-5`). It also strips a leading `global.` and the `openai.`, `anthropic.`, `eu.anthropic.` and
   `us.anthropic.` namespaces that follow a provider path (`bedrock/eu.anthropic.claude-haiku-5-5`, `openai.gpt-6.1-terra`). The agw
   gateway writes its own rows and resolves aliases the writer does not know (`haiku`, `decision-1`), so the repair pass normalizes the
   stored `model` (falling back to `model_raw` only when it is NULL).

@@ -260,7 +260,7 @@ describe('email-gateway collector', () => {
   describePg('into the table (Postgres)', () => {
     const pg = migratedDb()
 
-    test('rows are billing=api_key on the personal key, lane per the existing mapping, an unpriced model is NULL/none, a re-read changes nothing', async () => {
+    test('rows are billing=api_key on the personal key, lane per the existing mapping, the decider prices from its override, a re-read changes nothing', async () => {
       const db = await pg.reset()
       const records = parseSpans(FIXTURE).map(toRecord)
       expect(
@@ -288,9 +288,9 @@ describe('email-gateway collector', () => {
       expect(rows[1]).toMatchObject({
         model_raw: 'pplx-decider-v1-27b',
         inp: 553,
-        cost_source: 'none',
-        cost_usd: null,
+        cost_source: 'override',
       })
+      expect(Number(rows[1].cost_usd)).toBeCloseTo((554 * 0.04) / 1e6, 12)
     })
   })
 })
