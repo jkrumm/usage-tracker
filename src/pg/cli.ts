@@ -1,7 +1,7 @@
 import { log } from '../log.ts'
 import { applyHistory, DEFAULT_SINCE, gitSnapshots } from '../prices/history.ts'
 import { syncPrices } from '../prices/sync.ts'
-import { connect } from './connect.ts'
+import { connect, poolSizeFor } from './connect.ts'
 import { migrate } from './migrate.ts'
 
 /** `--since YYYY-MM-DD` (a real calendar day) or the default; throws a message naming the flag. */
@@ -35,7 +35,7 @@ export async function runPgCommand(cmd: string, args: string[]): Promise<number 
       return 2
     }
   }
-  const sql = connect()
+  const sql = connect({ max: poolSizeFor(cmd) })
   try {
     if (cmd === 'pg-migrate') {
       const { applied, alreadyApplied } = await migrate(sql, { log })

@@ -29,7 +29,7 @@ import {
   unpricedByModel,
   type GroupBy,
 } from './report.ts'
-import { connect } from './pg/connect.ts'
+import { connect, poolSizeFor } from './pg/connect.ts'
 import { formatRepair, repairAttribution } from './pg/repair.ts'
 import { knownRepos } from './repo.ts'
 import { runPgCommand } from './pg/cli.ts'
@@ -142,7 +142,7 @@ async function main(): Promise<number> {
     return 2
   }
 
-  const sql = connect()
+  const sql = connect({ max: poolSizeFor(cmd) })
   try {
     if (cmd === 'ingest') {
       const summary = await runIngest(sql, {

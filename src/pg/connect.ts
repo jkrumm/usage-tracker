@@ -22,6 +22,11 @@ function usagePgUrl(env: NodeJS.ProcessEnv = process.env): string {
   return `postgres://usage:${encodeURIComponent(password)}@127.0.0.1:5432/shared`
 }
 
-export function connect(url: string = usagePgUrl()): SQL {
-  return new SQL({ url, max: 4, connectionTimeout: 15 })
+// The role has a connection limit: only the long ingest holds a full pool.
+export function poolSizeFor(command: string): number {
+  return command === 'ingest' ? 4 : 2
+}
+
+export function connect({ url = usagePgUrl(), max = 4 }: { url?: string; max?: number } = {}): SQL {
+  return new SQL({ url, max, connectionTimeout: 15 })
 }
