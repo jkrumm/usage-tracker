@@ -153,6 +153,11 @@ describePg('collectQuota (Postgres)', () => {
     expect([...(await db`SELECT account FROM usage.quota_samples`)]).toEqual([{ account: 'me' }])
   })
 
+  test('output whose every entry is malformed reads as unread', async () => {
+    fakeCli({ accounts: [acct({ sampled_at: '2026-01-01T00:00:00Z' })] })
+    expect(await collectQuota(db)).toBeNull()
+  })
+
   test('non-JSON output stores nothing', async () => {
     fakeCli('oops')
     expect(await collectQuota(db)).toBeNull()

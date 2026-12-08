@@ -9,7 +9,7 @@ push step.
 
 ## Layout
 
-- `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
+- `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `quota-sample`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
   `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`, `prices-seed-history`.
 - `src/ingest.ts` — the pipeline. One `connect()` (`src/pg/connect.ts`), each collector isolated, cursor and run
   bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState`, `records_total` = the
@@ -62,7 +62,7 @@ push step.
 - `src/pace.ts` — `health`'s `pace:` spend warnings (never red; `docs/usage-schema.md` §Spend pace).
 - `src/reprice.ts` — `make reprice`: one set-based `UPDATE usage.records ... FROM LATERAL usage.compute_cost(...)`.
 - Backfill scripts and archive state import: see the backfill gotcha in `docs/gotchas/ingest-and-reports.md`.
-- `launchd/install-agent.sh` — renders and (re)loads the LaunchAgent; `launchd/reload-lib.sh` (sourced by all three installers) waits out the async `bootout` and retries `bootstrap`.
+- `launchd/install-agent.sh` — renders and (re)loads the LaunchAgent; `launchd/reload-lib.sh` (sourced by every installer) waits out the async `bootout` and retries `bootstrap`.
 - `docs/collectors.md` — per-collector mechanics and sharp edges.
 
 ## Validate

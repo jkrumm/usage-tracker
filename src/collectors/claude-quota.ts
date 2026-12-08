@@ -115,6 +115,8 @@ async function readUsage(): Promise<AccountUsage[] | null> {
           `claude-quota: skipping malformed account entry ${JSON.stringify(raw)?.slice(0, 120)}`,
         )
     }
+    // Every entry rejected is a changed contract, not an empty machine: the read failed.
+    if (accounts.length === 0 && parsed.accounts.length > 0) return null
     return accounts
   } catch (err) {
     log.warn(`claude-quota: ${err instanceof Error ? err.message : String(err)}`)

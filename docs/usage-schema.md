@@ -336,15 +336,15 @@ machine we do not collect, a model without a price). It stays in `window_interva
 5 h points and 2.7 % of the 7 d points across the three accounts; per account at most 2.1 % (5 h) and 5.8 % (7 d).
 
 **Limits.** `quota_samples.sampled_at` is the reading's youngest window (the CLI's `sampled_at`, older rows `now - min(window ages)`), so a window observed earlier than its
-sibling in the same reading is dated late and its movement can land on later records; nothing in the table says which. The meters move in whole points: a 7-day tick lands in one 15-minute interval and the sessions in the other
+sibling in the same reading is dated late and its movement can land on later records; nothing in the table says which. The meters move in whole points: a 7-day tick lands in one sampling interval (the gap between two readings, down to about a minute with the 60 s quota agent) and the sessions in the other
 intervals get 0, so a single session's 7-day share is noisy and only sums over many sessions (means, lanes, repos) are
 trustworthy; the 5 h window ticks more often. Shares are points of *that account's* window and a Max 20x point (`iu`) is
 worth several times the dollars of a 5x point: a row summing accounts adds points of different windows (`--account`
 cuts it). A cost-weighted split assumes a window moves in proportion to the dollars of the records in it; over the last 7 days
 the dollars per 5 h point are stable per account (`me` 1.4, `me2` 1.3, `iu` 4.5–5.1; p10–p90 of 0.95–1.94 for `me`).
 
-**`--days`** keeps the intervals that *end* inside the period, so the first one can reach up to one sampling gap (normally 15 min, longer
-while the MacBook sleeps) before the cutoff; rows and the coverage line use the same filter and agree.
+**`--days`** keeps the intervals that *end* inside the period, so the first one can reach up to one sampling gap (minutes, longer
+while no reading changes) before the cutoff; rows and the coverage line use the same filter and agree.
 
 **Plan.** `EXPLAIN` of `window_intervals` over 7 days (969 intervals) uses `records_account_ts_idx` (`Index Scan ... Index
 Cond: account, ts range`) for the per-interval record lookup and runs in about 0.85 s; no new index.
