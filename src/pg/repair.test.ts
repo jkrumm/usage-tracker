@@ -465,15 +465,17 @@ describePg('repairAttribution', () => {
     expect((await run()).gatewayLeads).toBe(0)
   })
 
-  test('the SQL lead key pattern reads the issue the way issueFromFactorySession does', async () => {
-    const keys = ['lead-141-2', 'lead-7-1', 'ses_abc', 'lead-x-1', 'xlead-9-9']
+  test('the lead key pattern repair applies reads the issue the way issueFromFactorySession does', async () => {
+    const keys = ['lead-7-1', 'lead-x-1', 'xlead-9-9', 'lead-12-3']
+    for (const k of keys)
+      await put({ id: `k-${k}`, source: 'gateway', detail: { session: k, caller: 'oc' } })
+    await db`UPDATE usage.records SET lane = 'other' WHERE source = 'gateway'`
+    await run()
     const rows =
-      await db`SELECT k, substring(k FROM '^lead-(\\d+)-\\d+$') AS n FROM unnest(${keys}::text[]) AS k`
-    const sqlIssue = Object.fromEntries(
-      rows.map((r: { k: string; n: string | null }) => [r.k, r.n]),
+      await db`SELECT lane_detail->>'session' AS k, issue_id FROM usage.records WHERE source = 'gateway'`
+    const issues = Object.fromEntries(
+      rows.map((r: { k: string; issue_id: string | null }) => [r.k, r.issue_id]),
     )
-    expect(keys.map((k) => sqlIssue[k] ?? null)).toEqual(
-      keys.map((k) => issueFromFactorySession(k)),
-    )
+    expect(keys.map((k) => issues[k] ?? null)).toEqual(keys.map((k) => issueFromFactorySession(k)))
   })
 })
