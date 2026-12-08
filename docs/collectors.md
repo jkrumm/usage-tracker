@@ -302,8 +302,8 @@ One span is one record: `source_id` = `<TraceId>:<SpanId>`, grain `message`, `su
 Tokens pass through as recorded; there is no cache write. Spans carry no prompt or output text and none is selected.
 Billing, key, lane and cost are the writer's: the source falls through `classifyBilling` to IU, so the rows are
 `billing='api_key'`, `api_key='personal'` (the gateway uses the shared `common/anthropic` key), lane `other` with
-`lane_detail.raw = 'llm:<lane>'`. A model no price covers (`pplx-decider-v1-27b`) is NULL / `cost_source='none'` and shows
-in `make sources`' unpriced list; that is correct, no price or override is added for it.
+`lane_detail.raw = 'llm:<lane>'`. `pplx-decider-v1-27b` has no catalog key and is priced by the
+migration 0027 override (`cost_source='override'`); a model no price covers is NULL / `cost_source='none'`.
 
 The cursor is the newest span time seen, JSON `{"newest": ISO}`; each run re-reads one day behind it (upserts are idempotent
 on `source_id`). Every read starts no earlier than `HISTORY_FLOOR_MS` (2026-10-24 10:00Z, `--full` included): Argo's backfilled

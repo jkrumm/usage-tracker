@@ -14,7 +14,7 @@
 - **There is no rate card in code.** Prices are `usage.prices` (catalog, `prices-sync`) plus `usage.price_overrides`:
   migration `0005_price_overrides_iu.sql` holds every IU-measured rate that beats or fills the catalog (the retired
   `pricing.ts` facts; the reason column cites each measurement); DeepSeek is the catalog's, `0006` deleted its three rows
-  after the portal fit (`docs/reconciliation/2026-10-30-portal-actuals.md`). An override replaces
+  after the portal fit (`docs/reconciliation/2026-10-30-portal-actuals.md`); `0027` adds `pplx-decider-v1-27b`. An override replaces
   the whole schedule (restate tiers / off-peak), `supersedes_prices` makes it beat the catalog. A new IU rate = a new
   override row with a later `valid_from` in a new migration, never an edit; then `make reprice DRYRUN=1`, then
   `make reprice`. The old `FAMILY_PRICING` tier fallback is gone: an unpriced Claude id is NULL until the catalog

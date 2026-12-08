@@ -619,11 +619,11 @@ LiteLLM has no `deepseek/` key for 4.1, `coralbricks/deepseek-v4.1-flash` lists 
 which is what the first-party entry and its off-peak windows say. IU's portal stays the cost truth for `billing=api_key`
 rows; the catalog price is an estimate there.
 
-Not aliased (cost stays NULL or provider-reported): null model (athena-teamchat, cost reported), `v3`, `pplx-decider-v1-27b`,
+Not aliased (cost stays NULL or provider-reported): null model (athena-teamchat, cost reported), `v3`,
 `gpt-4o-transcribe` and the other transcribe/TTS models, `<synthetic>`, `flash-v2.5`, `decision-1`, `clef`, `gemma4-agent`
 (local, free), `gemini-3.1-flash`, `gemini-3-flash`, `gemini-4-argon`, `deepseek-v4p1-flash`, test strings. `glm-5.1`, `glm-5.2`,
-`mimo-v2.5-pro`, `nemotron-*`, `qwen3.7-max`, `gemini-3-pro-preview` and the `gpt-image-*` models have no catalog key either and are priced by
-overrides. Aliased models cover 98.3% of rows and 99.9% of recorded
+`mimo-v2.5-pro`, `nemotron-*`, `qwen3.7-max`, `gemini-3-pro-preview`, the `gpt-image-*` models and `pplx-decider-v1-27b` have no catalog key either
+and are priced by overrides. Aliased models cover 98.3% of rows and 99.9% of recorded
 cost.
 
 ### IU-specific knowledge: the writer and `price_overrides`

@@ -8,8 +8,8 @@ import type { Collector, CollectContext, CollectResult, UsageRecord } from '../t
 // clickstack clickhouse-client`, SQL on stdin. No change in email-gateway, no network grant.
 //
 // Tokens and ids only: billing (the gateway calls IU's endpoint with the shared key, so api_key/personal),
-// lane and cost are derived in the writer. A model nobody priced (jev's pplx-decider-v1-27b) stays NULL /
-// cost_source 'none'. Spans carry no prompt or output text, and none is requested.
+// lane and cost are derived in the writer (jev's pplx-decider-v1-27b prices from its
+// override). Spans carry no prompt or output text, and none is requested.
 //
 // Volume is a handful of spans a month. The cursor is the newest span time seen; each run re-reads one day
 // behind it (idempotent upserts on `<TraceId>:<SpanId>`).
