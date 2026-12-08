@@ -151,7 +151,7 @@ workflow therefore shows up under its own name until a rule folds it; change the
   -> `iu/epos-dam-backend`; evidence `~/IuRoot/.archive/README.md`, `github-migration-handover.md`; `iu/prometheus-feuer-agent`
   stays) together with the private folds (`ShutterflowOps`, `factory-gate-*` / `factory-gameday*` / `factory-scratch-*` /
   `factory-w3-proof*`, `sy-serendipity-*`, `linewatch-basalt-*`, `bun-email-api-*`, the basalt trial checkouts, `king-smith-mac`,
-  `free-planning-poker-*` fold into their repo; `fan-scratch` and `dispatch-scratch` stay). A **known repo** is a directory under
+  `free-planning-poker-*` and `fpp-arena-*` fold into their repo; `fan-scratch` and `dispatch-scratch` stay). A **known repo** is a directory under
   `~/SourceRoot` or `~/IuRoot` (`iu/<dir>`) or one of `RETIRED_REPOS` (real repos that no longer exist but carry usage:
   `agent-gateway`, `audio-gateway`, `research-gateway`, `photo-flow`, `warden`, ...); `knownRepos()` reads the directories, so a new
   repo is known the moment its directory exists. NULL: nothing says, e.g. bare `SourceRoot`/`IuRoot`, the home directory, temp

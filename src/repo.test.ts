@@ -126,6 +126,7 @@ describe('renameRepo', () => {
     ['basalt-ui-obsidian', 'basalt-ui-obsidian'],
     ['king-smith-mac', 'king-smith-walkingpad-mac'],
     ['free-planning-poker-x', 'free-planning-poker'],
+    ['fpp-arena-table-fable', 'free-planning-poker'],
     ['fan-scratch', 'fan-scratch'],
     ['dispatch-scratch', 'dispatch-scratch'],
     ['photo-flow', 'photo-flow'],

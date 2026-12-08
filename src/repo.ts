@@ -69,7 +69,7 @@ const FOLDS: ReadonlyArray<readonly [RegExp, string]> = [
     /^(?:basalt-expr-trial|basalt-dx-trial$|basalt-ui-obsidian-trial$|basalt-ui-playground$|basalt-ui-plan-tune$)/,
     'basalt-ui',
   ],
-  [/^free-planning-poker-/, 'free-planning-poker'],
+  [/^(?:free-planning-poker|fpp-arena)-/, 'free-planning-poker'],
 ]
 
 /** Applied to every classification result: the current name of a repo. */
