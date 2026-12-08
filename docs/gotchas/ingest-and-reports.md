@@ -24,6 +24,7 @@
 - **agent-gateway and audio-gateway collectors are retired (2026-10-29, Wave 11).** The gateways stopped; agent-workflows
   posts its own rows (`source='agent-workflows'`), so no collector reads them. Removed: `agent-gateway-opencode`,
   `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.
+  Migration 0029 deleted the `usage.collector_state` rows of these retired sources, so `sources` lists only live keys.
   **Historical rows stay** — never delete or rewrite them; `reprice` is the only thing that moves a cost, and the Wave 2
   exceptions are listed under "Costs that changed in Wave 2" below. What still reads that history: claude-code / opencode /
   litellm re-ingest uses the `agent-gateway:*` lanes and the `agent-gateway-sessions.jsonl` attribution log

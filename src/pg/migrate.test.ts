@@ -147,3 +147,39 @@ describePg('pg migrations: upgrading a populated database', () => {
     await sql`INSERT INTO usage.records (source, source_id, grain, ts, billing, account) VALUES ('gateway', 'g1', 'message', now(), 'api_credit', 'me')`
   })
 })
+
+describePg('pg migrations: retired collector state', () => {
+  const db = scratchDb()
+  let tmp: string | undefined
+  afterAll(() => tmp && rmSync(tmp, { recursive: true, force: true }))
+
+  test('0029 deletes only the state rows of the retired sources', async () => {
+    const sql = await db.connect()
+    tmp = mkdtempSync(join(tmpdir(), 'mig-state-'))
+    const upTo0028 = join(tmp, 'v28')
+    mkdirSync(upTo0028)
+    for (const f of readMigrations().filter((m) => m.version <= 28)) {
+      const name = `${String(f.version).padStart(4, '0')}_${f.name}.sql`
+      copyFileSync(join(MIGRATIONS_DIR, name), join(upTo0028, name))
+    }
+    await migrate(sql, { dir: upTo0028 })
+
+    for (const source of [
+      'agent-gateway-iu',
+      'agent-gateway-opencode',
+      'agent-gateway-sessions',
+      'audio-gateway',
+      'audio-gateway-vps',
+      'research-gateway',
+      'modelpick',
+      'claude-code',
+    ]) {
+      await sql`INSERT INTO usage.collector_state (source) VALUES (${source})`
+    }
+
+    const result = await migrate(sql)
+    expect(result.applied).toContain('0029_drop_retired_collector_state')
+    const left = await sql`SELECT source FROM usage.collector_state`
+    expect(left.map((r: { source: string }) => r.source)).toEqual(['claude-code'])
+  })
+})
