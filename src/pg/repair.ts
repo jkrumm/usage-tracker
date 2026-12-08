@@ -22,7 +22,7 @@ import { payload } from './writer.ts'
 // usage.records and usage.sessions from the verbatim columns (project_raw, model_raw, lane_detail) with the current rules, so a
 // changed rule or a source that bypasses the writer (the agw gateway, agent-workflows) is corrected after the fact:
 //
-//   stage 1   erase a stored repo that is a throwaway directory name, gateway sessions (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
+//   stage 1   erase a stored repo that is a throwaway directory name, gateway sessions and OpenCode leads (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
 //             normalization over the distinct (model_raw, model) pairs, session renames, issue from worktree paths
 //   stage 2   session evidence (src/pg/session-repo.ts) for sessions that still have no repo, saved in usage.session_repo
 //   stage 3   the evidence, then rule c/d for what is still NULL, workspace fill, issue from the sessions, and the
@@ -348,6 +348,7 @@ async function repairLeads(db: Db, c: Ctx): Promise<number> {
     (await count(
       db,
       `UPDATE usage.sessions s SET lane = 'lead',
+            lane_detail = coalesce(s.lane_detail, '{}'::jsonb) || '{"role":"lead"}'::jsonb,
             issue_id = coalesce(s.issue_id, substring(s.source_session_id FROM '^lead-(\\d+)-\\d+$'))
      WHERE s.source = 'gateway' AND s.lane = 'other' AND s.source_session_id ~ '^lead-\\d+-\\d+$' AND ${c.ses}
        AND EXISTS (SELECT 1 FROM usage.records r WHERE r.session_id = s.id AND r.lane_detail->>'caller' = 'oc')`,

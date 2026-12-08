@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { migratedDb } from './fixture.ts'
+import { issueFromFactorySession } from '../repo.ts'
 import { repairAttribution } from './repair.ts'
 import { describePg } from './testing.ts'
 
@@ -458,6 +459,21 @@ describePg('repairAttribution', () => {
       ['lead-143-1', 'agw_workflow', null],
       ['ses_abc', 'other', null],
     ])
+    const roles =
+      await db`SELECT source_session_id, lane_detail->>'role' AS role FROM usage.sessions WHERE source = 'gateway' AND source_session_id = 'lead-141-2'`
+    expect(roles[0].role).toBe('lead')
     expect((await run()).gatewayLeads).toBe(0)
+  })
+
+  test('the SQL lead key pattern reads the issue the way issueFromFactorySession does', async () => {
+    const keys = ['lead-141-2', 'lead-7-1', 'ses_abc', 'lead-x-1', 'xlead-9-9']
+    const rows =
+      await db`SELECT k, substring(k FROM '^lead-(\\d+)-\\d+$') AS n FROM unnest(${keys}::text[]) AS k`
+    const sqlIssue = Object.fromEntries(
+      rows.map((r: { k: string; n: string | null }) => [r.k, r.n]),
+    )
+    expect(keys.map((k) => sqlIssue[k] ?? null)).toEqual(
+      keys.map((k) => issueFromFactorySession(k)),
+    )
   })
 })
