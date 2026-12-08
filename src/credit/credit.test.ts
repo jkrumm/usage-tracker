@@ -484,6 +484,35 @@ describePg('credit pass: credit_cycles (Postgres)', () => {
     expect((await costOf('me2')).length).toBe(1)
   })
 
+  test('removes only same-account cycles overlapping the registry cycles', async () => {
+    await db`
+      INSERT INTO usage.credit_cycles (account, cycle_start, cycle_end, grant_usd, metered_usd, closed_at)
+      VALUES
+        ('me2', '2026-09-30T00:00:00Z', '2026-10-30T00:00:00Z', 100, 0, '2026-10-30T00:00:00Z'),
+        ('me2', '2026-10-27T00:00:00Z', '2026-11-27T00:00:00Z', 100, 0, NULL),
+        ('me2', '2026-10-30T00:00:00Z', '2026-11-30T00:00:00Z', 100, 0, NULL),
+        ('me2', '2026-11-27T00:00:00Z', '2026-12-27T00:00:00Z', 100, 0, NULL),
+        ('me2', '2026-11-30T00:00:00Z', '2026-12-30T00:00:00Z', 100, 0, NULL),
+        ('me2', '2026-12-30T00:00:00Z', '2027-01-30T00:00:00Z', 100, 0, NULL),
+        ('me', '2026-10-27T00:00:00Z', '2026-11-27T00:00:00Z', 100, 0, NULL)`
+    const now = new Date('2026-12-08T10:00:00Z')
+    expect((await run([{ ...ME2, cycleDay: 30 }], { now })).errors).toBe(0)
+    expect((await run([{ ...ME2, cycleDay: 30 }], { now })).errors).toBe(0)
+    expect(
+      (await cycles('me2')).map((c: { cycle_start: Date }) =>
+        new Date(c.cycle_start).toISOString(),
+      ),
+    ).toEqual([
+      '2026-09-30T00:00:00.000Z',
+      '2026-10-30T00:00:00.000Z',
+      '2026-11-30T00:00:00.000Z',
+      '2026-12-30T00:00:00.000Z',
+    ])
+    expect(
+      (await cycles('me')).map((c: { cycle_start: Date }) => new Date(c.cycle_start).toISOString()),
+    ).toEqual(['2026-10-27T00:00:00.000Z'])
+  })
+
   test('metered is refreshed on every pass', async () => {
     await run([IU])
     await insertRows([gatewayRow('g1', { cost_usd: 4 })])

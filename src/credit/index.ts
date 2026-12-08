@@ -266,6 +266,12 @@ async function runAccount(
     await writeCycle(sql, account, cycle, closed, now)
     result.cycles++
   }
+  await sql`
+    DELETE FROM usage.credit_cycles
+    WHERE account = ${account.id}
+      AND cycle_end > ${previous.start.toISOString()}::timestamptz
+      AND cycle_start < ${current.end.toISOString()}::timestamptz
+      AND cycle_start NOT IN (${previous.start.toISOString()}::timestamptz, ${current.start.toISOString()}::timestamptz)`
 }
 
 /**

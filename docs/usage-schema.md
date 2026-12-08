@@ -294,6 +294,7 @@ The Admin API side is in `docs/collectors.md` §Admin API cost.
   them to `''`. `refreshed_at` is the response's `data_refreshed_at`. A trailing window is re-read because the provider revises: rows are upserted (an older snapshot never replaces a newer one) and a row of the window that the new snapshot no longer carries is deleted, all in one transaction per org.
 - **`credit_cycles`**: the current and the previous cycle per account, from `cycleDay` (the day the credit expires, 00:00 UTC; a cycle is
   `[start, end)`, the expiry instant belongs to the new cycle, a day past a month's end is clamped: the rule of the gateway's `pools/cycle.ts`, copied).
+  The pass deletes that account's overlapping rows with a different start, preserving non-overlapping history and other accounts.
   A null `cycleDay` writes no rows (the pass logs it); `platform_cost` is still filled. `metered_usd` = sum over `records` with `source='gateway'`,
   `billing='api_credit'` and that `account` and `ts` in the cycle of `coalesce(cost_usd, lane_detail->>'costEstimatedUsd', 0)` (the estimate only when it is a JSON number; anything else counts 0): nothing
   else counts (not `agent-workflows` rows, not `max` rows), refreshed every pass.
