@@ -8,7 +8,6 @@ import { codexCollector } from './codex.ts'
 import { emailGatewayDefault } from './email-gateway.ts'
 import { hermesAgentCollector } from './hermes-agent.ts'
 import { litellmCollector } from './litellm.ts'
-import { modelpickCollector } from './modelpick.ts'
 import { opencodeCollector } from './opencode.ts'
 
 // The registry. Adding a source = write a collector and append it here. Paths
@@ -43,7 +42,6 @@ export const collectors: Collector[] = [
   }),
   opencodeCollector,
   litellmCollector,
-  modelpickCollector,
   astraCollector,
   athenaTeamchatDefault,
   emailGatewayDefault,

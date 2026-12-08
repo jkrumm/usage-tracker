@@ -47,7 +47,7 @@ USAGE
 COMMANDS
   ingest                 Run all available collectors incrementally (default)
     --full               Ignore watermarks and re-scan everything
-    --source <name>      Only run one collector (claude-code|codex|hermes|feuer|opencode|litellm|modelpick|astra|athena-teamchat|email-gateway)
+    --source <name>      Only run one collector (claude-code|codex|hermes|feuer|opencode|litellm|astra|athena-teamchat|email-gateway)
   reprice                Re-cost stored rows against the current prices (usage.compute_cost); provider-reported rows are never touched
     --model <name>       Only this records.model
     --dry-run            Report rows and dollars per model that would change, without writing

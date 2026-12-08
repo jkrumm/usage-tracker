@@ -223,28 +223,6 @@ so a null would make the upsert erase an agent-gateway lane once its log line is
 pruned and not yet in `usage.session_env` (only rows since 2026-10-06 still
 carry agent-gateway lanes).
 
-### modelpick benchmark spend (`modelpick`)
-
-`~/SourceRoot/modelpick/modelpick.db` records real spend that otherwise never
-reaches the usage database: its bench harness points `CLAUDE_CONFIG_DIR` at a scratch dir it
-wipes after every run, so no Claude Code transcript — or any other collector's
-source of truth — ever sees it (verified: $37.50 across 370 runs, 2026-08-31 →
-2026-09-04, invisible until this collector).
-
-`bench_run` is the harness's own ledger, one row per (suite, model, task,
-attempt) it ran; the collector reads it directly with `bun:sqlite` (no FTS5
-trap here, unlike Hermes/Feuer). One row is a full agent loop, so `grain` is
-`'session'`. `cache_creation_tokens` maps to `cacheWriteTokens` and
-`thinking_tokens` to `reasoningTokens`; `bench_run.cost_usd` — the harness's own
-figure — is carried through in `raw.bench_cost_usd` for comparison only,
-because collectors never price: tokens are passed through and
-`usage.compute_cost` derives cost like every other source. `capability_probe`, a separate table in the same DB, is deliberately
-never read — it has no token columns at all, so its spend can't be
-reconstructed. Watermarked on `bench_run.id` (autoincrement, monotonic), since
-unlike Hermes/Feuer/OpenCode's small mutable tables, a finished benchmark
-attempt never changes after it's written. Mini-only: `available()` fails
-closed when the DB is absent.
-
 ### Astra one-shot calls (`astra`)
 
 `astra` (dotfiles' `astra.sh`) is a one-shot OpenAI Responses call —

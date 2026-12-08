@@ -23,7 +23,7 @@
   dev-host heartbeat. A collector reporting `ok` on a moved store used to hide this.
 - **agent-gateway and audio-gateway collectors are retired (2026-10-29, Wave 11).** The gateways stopped; agent-workflows
   posts its own rows (`source='agent-workflows'`), so no collector reads them. Removed: `agent-gateway-opencode`,
-  `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`).
+  `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.
   **Historical rows stay** — never delete or rewrite them; `reprice` is the only thing that moves a cost, and the Wave 2
   exceptions are listed under "Costs that changed in Wave 2" below. What still reads that history: claude-code / opencode /
   litellm re-ingest uses the `agent-gateway:*` lanes and the `agent-gateway-sessions.jsonl` attribution log
@@ -54,7 +54,7 @@
   (`cost_usd`, keyed `(source, source_id, machine)`) keep them; compare there before judging a delta.
 - **The SQLite file `~/.local/share/usage-tracker/usage.db` is an archive**, the source of the one-off backfill. Nothing in
   the pipeline opens it; never delete or modify it. Collectors still read their sources' own stores (Hermes, Feuer,
-  OpenCode, modelpick, the Athena archive) with `bun:sqlite` / `sqlite3`, read-only.
+  OpenCode, the Athena archive) with `bun:sqlite` / `sqlite3`, read-only.
 - **The cursor is saved after a collector's whole batch**, not per batch. A run killed at jobrun's 600 s deadline restarts
   that collector's scan from the old cursor on the next tick (idempotent upserts, only repeated work). Known limitation; a
   per-batch cursor is a later improvement.
