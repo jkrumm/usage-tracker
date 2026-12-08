@@ -411,4 +411,53 @@ describePg('repairAttribution', () => {
     expect(after.lane).toBe('agw_workflow')
     expect((await db`SELECT count(*)::int AS n FROM usage.session_repo`)[0].n).toBe(0)
   })
+  test('oc lead sessions on the gateway are lane lead with their issue, and nothing else is', async () => {
+    await put({ id: 'oc1', source: 'gateway', detail: { session: 'lead-141-2', caller: 'oc' } })
+    await put({
+      id: 'oc2',
+      source: 'gateway',
+      ts: '2026-10-30T11:00:00Z',
+      detail: { session: 'lead-141-2', caller: 'oc' },
+    })
+    await put({ id: 'abc', source: 'gateway', detail: { session: 'ses_abc', caller: 'oc' } })
+    await put({ id: 'agw', source: 'gateway', detail: { session: 'lead-142-1', caller: 'agw' } })
+    await put({ id: 'wf', source: 'gateway', detail: { session: 'lead-143-1', caller: 'oc' } })
+    await db`UPDATE usage.records SET lane = 'other' WHERE source = 'gateway'`
+    await db`UPDATE usage.records SET lane = 'agw_workflow' WHERE source = 'gateway' AND source_id = 'wf'`
+    const res = await run()
+    expect(res.gatewayLeads).toBe(3)
+    const rows =
+      await db`SELECT source_id, lane, issue_id, lane_detail->>'role' AS role FROM usage.records WHERE source = 'gateway' ORDER BY source_id`
+    expect(
+      rows.map(
+        (r: { source_id: string; lane: string; issue_id: string | null; role: string | null }) => [
+          r.source_id,
+          r.lane,
+          r.issue_id,
+          r.role,
+        ],
+      ),
+    ).toEqual([
+      ['abc', 'other', null, null],
+      ['agw', 'other', null, null],
+      ['oc1', 'lead', '141', 'lead'],
+      ['oc2', 'lead', '141', 'lead'],
+      ['wf', 'agw_workflow', null, null],
+    ])
+    const sessions =
+      await db`SELECT source_session_id, lane, issue_id FROM usage.sessions WHERE source = 'gateway' ORDER BY source_session_id`
+    expect(
+      sessions.map((s: { source_session_id: string; lane: string; issue_id: string | null }) => [
+        s.source_session_id,
+        s.lane,
+        s.issue_id,
+      ]),
+    ).toEqual([
+      ['lead-141-2', 'lead', '141'],
+      ['lead-142-1', 'other', null],
+      ['lead-143-1', 'agw_workflow', null],
+      ['ses_abc', 'other', null],
+    ])
+    expect((await run()).gatewayLeads).toBe(0)
+  })
 })

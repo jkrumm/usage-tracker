@@ -66,6 +66,8 @@ export interface RepairResult {
   /** Gateway sessions created, and gateway records newly linked to a session (new or existing). */
   gatewaySessions: number
   gatewayRecords: number
+  /** Gateway OpenCode lead rows and sessions restamped as lane `lead` with their issue (repairLeads). */
+  gatewayLeads: number
   /** Verdicts of the session evidence scan by kind. */
   evidence: Partial<Record<Evidence, number>>
   /** Dry run only: records and cost per repo before and after, for the repos that moved. */
@@ -328,6 +330,31 @@ async function repairGatewaySessions(
   return { sessions: Number(created.n), records }
 }
 
+/**
+ * OpenCode lead sessions on the gateway. A `gateway` row with caller `oc` and session key `lead-<n>-<k>` on lane `other`
+ * becomes lane `lead` (role `lead`) with issue `<n>`; so does the session of that key once it has an oc row. Rows on other
+ * lanes, non-oc rows and `ses_<id>` keys stay as they are. Touches only the rows and sessions that change. Returns their count.
+ */
+async function repairLeads(db: Db, c: Ctx): Promise<number> {
+  const n = await count(
+    db,
+    `UPDATE usage.records r SET lane = 'lead', lane_detail = r.lane_detail || '{"role":"lead"}'::jsonb,
+            issue_id = coalesce(r.issue_id, substring(r.lane_detail->>'session' FROM '^lead-(\\d+)-\\d+$')), ingested_at = ${c.now}
+     WHERE r.source = 'gateway' AND r.lane = 'other' AND r.lane_detail->>'caller' = 'oc'
+       AND r.lane_detail->>'session' ~ '^lead-\\d+-\\d+$' AND ${c.rec}`,
+  )
+  return (
+    n +
+    (await count(
+      db,
+      `UPDATE usage.sessions s SET lane = 'lead',
+            issue_id = coalesce(s.issue_id, substring(s.source_session_id FROM '^lead-(\\d+)-\\d+$'))
+     WHERE s.source = 'gateway' AND s.lane = 'other' AND s.source_session_id ~ '^lead-\\d+-\\d+$' AND ${c.ses}
+       AND EXISTS (SELECT 1 FROM usage.records r WHERE r.session_id = s.id AND r.lane_detail->>'caller' = 'oc')`,
+    ))
+  )
+}
+
 /** Model normalization over the distinct (model_raw, model) pairs and the distinct session models. */
 async function repairModels(db: Db, c: Ctx): Promise<number> {
   const pairs: Array<{ model_raw: string | null; model: string | null }> = await db.unsafe(
@@ -471,7 +498,7 @@ async function repoSnapshot(db: Db, c: Ctx): Promise<Map<string, { rows: number;
 interface Totals {
   counts: Counts
   duplicates: number
-  gateway: { sessions: number; records: number }
+  gateway: { sessions: number; records: number; leads: number }
   evidence: Partial<Record<Evidence, number>>
 }
 
@@ -488,11 +515,12 @@ async function run(
   const counts = zero()
   const evidence: Totals['evidence'] = {}
   let duplicates = 0
-  const gateway = { sessions: 0, records: 0 }
+  const gateway = { sessions: 0, records: 0, leads: 0 }
 
   await atomic(async (tx) => {
     counts.repo += await eraseThrowawayRepos(tx, c)
     Object.assign(gateway, await repairGatewaySessions(tx, c))
+    gateway.leads += await repairLeads(tx, c)
     add(counts, await applyTuples(tx, stage1Sql(c), await tupleRules(tx, c, 'ab', opts.known)))
     counts.model += await repairModels(tx, c)
     counts.repo += await repairSessionRepos(tx, c)
@@ -541,6 +569,7 @@ export async function repairAttribution(sql: SQL, opts: RepairOptions = {}): Pro
       duplicates: t.duplicates,
       gatewaySessions: t.gateway.sessions,
       gatewayRecords: t.gateway.records,
+      gatewayLeads: t.gateway.leads,
       evidence: t.evidence,
     }
   }
@@ -570,6 +599,7 @@ export async function repairAttribution(sql: SQL, opts: RepairOptions = {}): Pro
         duplicates: t.duplicates,
         gatewaySessions: t.gateway.sessions,
         gatewayRecords: t.gateway.records,
+        gatewayLeads: t.gateway.leads,
         evidence: t.evidence,
         byRepo,
       }
@@ -584,7 +614,7 @@ export async function repairAttribution(sql: SQL, opts: RepairOptions = {}): Pro
 /** The dry run as text, for the CLI. */
 export function formatRepair(r: RepairResult, dryRun: boolean): string {
   const lines = [
-    `repair${dryRun ? ' (dry run, rolled back)' : ''}: repo ${r.repo}, workspace ${r.workspace}, model ${r.model}, issue ${r.issue}, duplicates ${r.duplicates}, gateway sessions ${r.gatewaySessions} (records linked ${r.gatewayRecords})`,
+    `repair${dryRun ? ' (dry run, rolled back)' : ''}: repo ${r.repo}, workspace ${r.workspace}, model ${r.model}, issue ${r.issue}, duplicates ${r.duplicates}, gateway sessions ${r.gatewaySessions} (records linked ${r.gatewayRecords}), gateway leads ${r.gatewayLeads}`,
     `session evidence: ${
       Object.entries(r.evidence)
         .map(([k, n]) => `${k}=${n}`)

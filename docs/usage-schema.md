@@ -550,7 +550,7 @@ The model repair changes `model` only: `make reprice` is what would price a row 
 `lane_detail.session` (the modelpick and hermes rows have none and stay unlinked). The pass upserts one `usage.sessions` row per key
 (`source='gateway'`, lane and billing of the earliest row, the other attributes their first non-NULL value in time order) and sets
 `records.session_id` (new `ingested_at`). An existing session only widens `first_ts`/`last_ts` and fills NULL attributes; the sessions'
-repo and `issue_id` then follow the normal session stages. The result counts `gatewaySessions` (created) and `gatewayRecords` (linked).
+repo and `issue_id` then follow the normal session stages. The result counts `gatewaySessions` (created) and `gatewayRecords` (linked). **OpenCode leads** (stage 1, after the gateway sessions): a `gateway` row with caller `oc` and key `lead-<n>-<k>` on lane `other` becomes lane `lead` (`lane_detail.role` `lead`) with issue `<n>`, and so does its session once it has such a row; rows on other lanes, non-oc rows and `ses_<id>` keys stay. The result counts `gatewayLeads`.
 
 **issue_id** is the factory issue number: `lead-<n>-<k>` in `session_env.factory_session` (joined by `source_session_id`) and
 `SourceRoot/worktrees/<repo>/factory-<n>-<k>` paths give `<n>`; a subagent session inherits its parent's, records take their session's.
