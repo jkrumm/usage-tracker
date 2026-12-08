@@ -635,7 +635,7 @@ tiers and off-peak windows; an override replaces the **whole** schedule (restate
 - **Writer rules** (`src/pg/writer.ts`, not prices): `REASONING_FREE_BEFORE` (IU billed no `gpt-5.6-terra` reasoning tokens
   before 2026-10-16T08:55Z; the column is written 0 and the count kept in `raw.reasoningTokensUnbilled`, which `reprice` therefore
   respects) and `IGNORE_REPORTED_COST` (`sonar`: the vendor's cost includes search fees IU does not pass on, so
-  `cost_reported_usd` stays NULL and tokens price it).
+  `cost_reported_usd` stays NULL and tokens price it; for the gateway's own rows a trigger does the same, migration 0028).
 - **Migration `0005_price_overrides_iu.sql`**, derived by comparing every `PRICING` entry with the catalog schedule in force on
   2026-10-30 (effective rates after the cache fallbacks, tiers, off-peak). Models the catalog prices identically got no row.
   `valid_from` 2026-01-01 (before the first record), every row carries a `reason` citing the measurement:

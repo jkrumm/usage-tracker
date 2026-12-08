@@ -9,7 +9,7 @@ import type { SQL } from 'bun'
  *
  * - A provider-reported row (`cost_reported_usd IS NOT NULL`) is never touched: compute_cost has no way to
  *   reproduce a per-call vendor bill from tokens, so recomputing would replace a real cost with a list-price guess.
- *   (`sonar` is the IU exception, and the writer already stores it without `cost_reported_usd`, so tokens price it.)
+ *   (`sonar` is the IU exception, stored without `cost_reported_usd` by the writer and, for gateway rows, by the migration 0028 trigger, so tokens price it.)
  * - A row the prices cannot cover now is left as it is. Prices vanish when a model leaves the catalog, which
  *   means the table forgot the model, not that those calls were free: repricing only moves a row between two
  *   known prices (or prices a row that had none).

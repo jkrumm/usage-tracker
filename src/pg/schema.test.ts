@@ -54,6 +54,34 @@ describePg('usage schema constraints', () => {
     })
   })
 
+  test('a gateway sonar row is priced from its tokens, on insert and on re-post; another model keeps its reported cost', async () => {
+    const sql = await db.connect()
+    await sql`INSERT INTO usage.prices (model_key, valid_from, input, output, source) VALUES ('sonar', '2026-01-01', 1, 1, 'litellm')`
+    const post = (id: string, model: string) => sql`
+      INSERT INTO usage.records (source, source_id, grain, ts, model, input_tokens, cost_reported_usd, cost_usd, cost_source)
+      VALUES ('gateway', ${id}, 'message', now(), ${model}, 1000, 0.0044, 0.0044, 'reported')
+      ON CONFLICT (source, source_id) DO UPDATE SET
+        cost_reported_usd = EXCLUDED.cost_reported_usd, cost_usd = EXCLUDED.cost_usd,
+        cost_source = EXCLUDED.cost_source, price_id = EXCLUDED.price_id`
+    const read = async (id: string) => {
+      const [r] =
+        await sql`SELECT cost_reported_usd::float AS reported, cost_usd::float AS cost, cost_source, price_id FROM usage.records WHERE source_id = ${id}`
+      return r
+    }
+    for (let i = 0; i < 2; i++) {
+      await post('r-sonar', 'sonar')
+      const sonar = await read('r-sonar')
+      expect(sonar).toMatchObject({ reported: null, cost: 0.001, cost_source: 'prices' })
+      expect(sonar.price_id).not.toBeNull()
+    }
+    await post('r-other', 'sonar-pro')
+    expect(await read('r-other')).toMatchObject({
+      reported: 0.0044,
+      cost: 0.0044,
+      cost_source: 'reported',
+    })
+  })
+
   test('quota samples and picks key like the SQLite tables', async () => {
     const sql = await db.connect()
     await sql`INSERT INTO usage.quota_samples (account, sampled_at, machine, five_hour_pct, seven_day_pct) VALUES ('iu', '2026-10-30T10:00:00Z', 'mini', 40, 12)`

@@ -9,8 +9,9 @@
   `cost_source='none'`, never 0; `prices-sync` exits 1 on a vanished or zeroed catalog price and keeps the previous row.
   **The writer prices nothing**: `upsertRecords` passes tokens and the reported cost to `usage.compute_cost`. Its two IU
   rules, `IGNORE_REPORTED_COST` (sonar) and `REASONING_FREE_BEFORE` (terra: reasoning written as 0, the count kept in
-  `raw.reasoningTokensUnbilled`), live in `writer.ts`. Sessions: id from `sessionKey` (never invented), lane = earliest
-  non-subagent record.
+  `raw.reasoningTokensUnbilled`), live in `writer.ts`. The sonar rule has a second, SQL half: the gateway writes
+  past the writer, so a `BEFORE INSERT` trigger on its sonar rows (migration `0028`) drops the reported cost and re-prices.
+  Sessions: id from `sessionKey` (never invented), lane = earliest non-subagent record.
 - **There is no rate card in code.** Prices are `usage.prices` (catalog, `prices-sync`) plus `usage.price_overrides`:
   migration `0005_price_overrides_iu.sql` holds every IU-measured rate that beats or fills the catalog (the retired
   `pricing.ts` facts; the reason column cites each measurement); DeepSeek is the catalog's, `0006` deleted its three rows
