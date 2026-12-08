@@ -577,6 +577,16 @@ rules do not map therefore fails loudly instead of falling out of Argo's project
 the cost-weighted window share, so an unpriced model silently gets none and the shares of the others inflate. The fix is the model's alias in
 `src/prices/aliases.ts` (the catalog must list it), `make prices-sync`, then `make reprice`.
 
+## Spend pace
+
+`health` also prints a `pace:` line on stderr for spend on its way past a limit (`paceWarnings`, `src/pace.ts`). It is a warning only
+and never changes the exit code: what to do about an overspent credit is the account picker's and the owner's call. Both projections are
+linear.
+
+- Credit: each open `usage.credit_cycles` row (`closed_at` NULL, `cycle_end` in the future) at least 3 days old, when `metered_usd` per
+  elapsed day scaled to the cycle's length exceeds `grant_usd`.
+- IU key: each registered key with portal data, when the 7 day burn of `make budget` times 30 exceeds the key's rolling 30-day limit.
+
 ## Prices (U3)
 
 No hand-kept prices. `usage.compute_cost(model, ts, input, output, cache_read, cache_write_5m, cache_write_1h[, reasoning,

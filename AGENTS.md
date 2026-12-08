@@ -59,6 +59,7 @@ push step.
   04:20, `com.jkrumm.usage-tracker-prices`, separate from the ingest agent).
 - `src/budget.ts` — `make budget`: the IU cap report (rolling 30 days per key, portal vs tracked per day and model,
   `--explain <model>`) over `usage.iu_portal_cost` / `iu_portal_total` and `usage.records` (`billing='api_key'`).
+- `src/pace.ts` — `health`'s `pace:` spend warnings (never red; `docs/usage-schema.md` §Spend pace).
 - `src/reprice.ts` — `make reprice`: one set-based `UPDATE usage.records ... FROM LATERAL usage.compute_cost(...)`.
 - Backfill scripts and archive state import: see the backfill gotcha in `docs/gotchas/ingest-and-reports.md`.
 - `launchd/install-agent.sh` — renders and (re)loads the LaunchAgent; `launchd/reload-lib.sh` (sourced by all three installers) waits out the async `bootout` and retries `bootstrap`.
