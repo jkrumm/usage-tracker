@@ -20,7 +20,7 @@
 - **Staleness fails loud.** Every collector declares `staleAfterHours` (a number, or `null` for legacy/dormant — enforced
   by `health.test.ts`). `make health` and `ingest` exit 1 when an available source's newest row (`max(ts)` in
   `usage.records`) is older than that, and `make verify` runs `health`; ingest's exit feeds `jobs-grade` and so the
-  dev-host heartbeat. A collector reporting `ok` on a moved store used to hide this.
+  dev-host heartbeat. A collector reporting `ok` on a moved store used to hide this. Gateway calls get the same loud check for caching: `health` exits 1 when a workflow and model group reads no cache at all (`zeroCacheGroups`, `docs/usage-schema.md` §Attribution health).
 - **agent-gateway and audio-gateway collectors are retired (2026-10-29, Wave 11).** The gateways stopped; agent-workflows
   posts its own rows (`source='agent-workflows'`), so no collector reads them. Removed: `agent-gateway-opencode`,
   `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.

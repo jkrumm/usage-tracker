@@ -18,6 +18,8 @@ import {
   formatUnpricedMax,
   unpricedMaxModels,
   formatAttributionHealth,
+  formatZeroCache,
+  zeroCacheGroups,
   formatBillingAudit,
   formatSources,
   formatStale,
@@ -211,9 +213,14 @@ async function main(): Promise<number> {
       const unpriced = await unpricedMaxModels(sql)
       if (unpriced.length > 0) process.stderr.write(`${formatUnpricedMax(unpriced)}\n`)
       else process.stdout.write('health: every Max model is priced\n')
+      const zeroCache = await zeroCacheGroups(sql)
+      if (zeroCache.length > 0) process.stderr.write(`${formatZeroCache(zeroCache)}\n`)
+      else process.stdout.write('health: every workflow and model group reads its cache\n')
       for (const warning of await paceWarnings(sql, { now: Date.now() }))
         process.stderr.write(`${warning}\n`)
-      return stale.length > 0 || !attribution.ok || unpriced.length > 0 ? 1 : 0
+      return stale.length > 0 || !attribution.ok || unpriced.length > 0 || zeroCache.length > 0
+        ? 1
+        : 0
     }
 
     if (cmd === 'repair') {

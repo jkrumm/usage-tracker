@@ -572,6 +572,8 @@ row and is retried. Only sessions without a row are scanned; ongoing passes look
 repo (the heaviest `source | project_raw` shapes are printed, UUID worktree names folded). A new source, directory or rename that the
 rules do not map therefore fails loudly instead of falling out of Argo's project dimension.
 
+**Cache reads.** `health` also exits 1 when a gateway workflow and model group (`source='gateway'`, last 24 hours) has at least 20 calls, a median prompt (input plus cache reads and writes) above the model's minimum (512 for `claude*`, 1024 for `gpt*`; other families are not judged) and no cache read at all (`zeroCacheGroups` in `src/report.ts`). A group whose prompts are unique per call goes in `ZERO_CACHE_ALLOW` with its reason. A red group otherwise means a route has stopped caching: fix the route, do not allow-list it.
+
 **Unpriced models.** `health` (and so `make verify`) also exits 1 when a model has more than 100 Max records of the last 7 days with a NULL
 `cost_usd` (`unpricedMaxModels`, `UNPRICED_MAX_LIMIT` in `src/report.ts`; the `<synthetic>` placeholder is no model and is skipped). Max records carry
 the cost-weighted window share, so an unpriced model silently gets none and the shares of the others inflate. The fix is the model's alias in

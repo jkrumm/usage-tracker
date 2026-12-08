@@ -1,5 +1,5 @@
 import type { SQL } from 'bun'
-import { beforeEach, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
 import { migratedDb } from './pg/fixture.ts'
 import { describePg } from './pg/testing.ts'
 import { upsertRecords, type WriterRecord } from './pg/writer.ts'
@@ -11,6 +11,8 @@ import {
   sourceStatus,
   stats,
   unpricedByModel,
+  ZERO_CACHE_ALLOW,
+  zeroCacheGroups,
 } from './report.ts'
 
 process.env.USAGE_MACHINE = 'Test Machine (Override)'
@@ -172,5 +174,76 @@ describePg('report (Postgres)', () => {
     expect(text).toContain('claude-code')
     expect(text).toMatch(/33\.3%/)
     expect(text).toContain('boom')
+  })
+  describe('zeroCacheGroups', () => {
+    const NOW = new Date('2026-12-08T12:00:00.000Z')
+    const gatewayCalls = (
+      prefix: string,
+      n: number,
+      o: Partial<WriterRecord> = {},
+    ): WriterRecord[] =>
+      Array.from({ length: n }, (_, i) =>
+        rec(`${prefix}${i}`, {
+          ts: '2026-12-08T10:00:00.000Z',
+          model: 'claude-sonnet-5',
+          inputTokens: 2000,
+          outputTokens: 10,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWrite1hTokens: 0,
+          raw: { workflow: 'factory-triage' },
+          ...o,
+        }),
+      )
+
+    test('20 calls with a 2,000 token prompt and no cache read is red', async () => {
+      await upsertRecords(sql, 'gateway', gatewayCalls('red', 20))
+      expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([
+        {
+          workflow: 'factory-triage',
+          model: 'claude-sonnet-5',
+          calls: 20,
+          medianPrompt: 2000,
+          minPrompt: 512,
+        },
+      ])
+    })
+
+    test('19 calls is not judged', async () => {
+      await upsertRecords(sql, 'gateway', gatewayCalls('few', 19))
+      expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([])
+    })
+
+    test('a median prompt of 300 tokens on a Claude model is not judged', async () => {
+      await upsertRecords(sql, 'gateway', gatewayCalls('short', 20, { inputTokens: 300 }))
+      expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([])
+    })
+
+    test('one cache read in the group makes it not red', async () => {
+      await upsertRecords(sql, 'gateway', [
+        ...gatewayCalls('one', 19),
+        ...gatewayCalls('hit', 1, { cacheReadTokens: 5000 }),
+      ])
+      expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([])
+    })
+
+    test('an allow-listed group is not red', async () => {
+      await upsertRecords(sql, 'gateway', gatewayCalls('listed', 20))
+      ZERO_CACHE_ALLOW.push({
+        workflow: 'factory-triage',
+        model: 'claude-sonnet-5',
+        reason: 'test',
+      })
+      try {
+        expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([])
+      } finally {
+        ZERO_CACHE_ALLOW.length = 0
+      }
+    })
+
+    test('a model that is neither Claude nor OpenAI is not judged', async () => {
+      await upsertRecords(sql, 'gateway', gatewayCalls('kimi', 20, { model: 'kimi-k2.6' }))
+      expect(await zeroCacheGroups(sql, { now: NOW })).toEqual([])
+    })
   })
 })
