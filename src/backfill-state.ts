@@ -8,8 +8,17 @@ import { payload } from './pg/writer.ts'
 // at cutover: every statement is insert-if-absent, or newer-wins where the table says "latest fetch wins", so a re-run
 // can never overwrite what the Postgres pipeline has written since.
 
-/** Bookkeeping of the retired Argo sync: nothing reads it after the cutover. */
-const SKIPPED_STATE_KEYS: ReadonlySet<string> = new Set(['argo_portal_fetched_at'])
+/** Bookkeeping of the retired Argo sync and of retired collectors (migration 0029): nothing reads it. */
+const SKIPPED_STATE_KEYS: ReadonlySet<string> = new Set([
+  'argo_portal_fetched_at',
+  'agent-gateway-iu',
+  'agent-gateway-opencode',
+  'agent-gateway-sessions',
+  'audio-gateway',
+  'audio-gateway-vps',
+  'research-gateway',
+  'modelpick',
+])
 
 const CHUNK = 1000
 

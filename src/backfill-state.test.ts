@@ -17,7 +17,7 @@ const archive = (): Database => {
     CREATE TABLE iu_portal_cost (iu_key TEXT NOT NULL DEFAULT 'personal', day TEXT NOT NULL, label TEXT NOT NULL, row INTEGER NOT NULL, model TEXT,
       cost_usd REAL NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY (iu_key, day, label, row));
     CREATE TABLE iu_portal_total (iu_key TEXT NOT NULL DEFAULT 'personal', month TEXT NOT NULL, total_usd REAL NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY (iu_key, month));
-    INSERT INTO collector_state VALUES ('claude-code', '{"/a":10}', '2026-10-30 12:09:58', 'ok', NULL, 5), ('argo_portal_fetched_at', '1', '2026-10-30 11:09:04', 'ok', 'x', 0);
+    INSERT INTO collector_state VALUES ('claude-code', '{"/a":10}', '2026-10-30 12:09:58', 'ok', NULL, 5), ('argo_portal_fetched_at', '1', '2026-10-30 11:09:04', 'ok', 'x', 0), ('modelpick', NULL, '2026-10-30 11:09:04', 'skipped', NULL, 0);
     INSERT INTO session_env VALUES ('s1', 'https://iu/openai', 'wave', '2026-10-10T23:35:09.818Z', 'me'), ('s2', NULL, NULL, '2026-10-10T23:35:09.818Z', NULL);
     INSERT INTO quota_sample VALUES ('iu', 1792861119642, 'mini', 10, 88, 1792867800, 1793203200, 1, NULL, 'statusline', 1), ('me', 1792861119642, 'mini', 150, NULL, NULL, NULL, 0, 1792870000, NULL, 0);
     INSERT INTO account_pick VALUES (1792859240013, 'fan', 'me', 'home', 1, '{"iu":{"s":9,"w":88}}', 'mini', 1), (1792859240014, 'fan', 'spill', 'x', 0, NULL, 'mini', 0);
@@ -77,14 +77,14 @@ test('SQLite times and flags convert to timestamptz and boolean', () => {
 describePg('importing the SQLite state tables', () => {
   const pg = migratedDb()
 
-  test('imports every table, skips the retired Argo bookkeeping, and a re-run adds nothing', async () => {
+  test('imports every table, skips retired bookkeeping, and a re-run adds nothing', async () => {
     const sql = await pg.reset()
     const db = archive()
     const first = await importState(db, sql)
     expect(first.collector_state).toEqual({
-      read: 2,
+      read: 3,
       added: 1,
-      skipped: ['argo_portal_fetched_at'],
+      skipped: ['argo_portal_fetched_at', 'modelpick'],
     })
     expect([
       first.session_env.added,

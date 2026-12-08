@@ -24,7 +24,7 @@ try {
   const result = await importState(db, sql)
   for (const [table, c] of Object.entries(result)) {
     console.log(
-      `usage.${table}: read ${c.read}, added ${c.added}${c.skipped?.length ? `, skipped ${c.skipped.join(', ')} (retired Argo sync)` : ''}`,
+      `usage.${table}: read ${c.read}, added ${c.added}${c.skipped?.length ? `, skipped ${c.skipped.join(', ')} (retired bookkeeping)` : ''}`,
     )
   }
 } finally {
