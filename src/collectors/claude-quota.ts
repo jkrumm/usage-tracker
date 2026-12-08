@@ -21,6 +21,8 @@ interface AccountUsage {
   seven_day_resets_at: number | null
   five_hour_age_s: number | null
   seven_day_age_s: number | null
+  /** Epoch seconds of the reading (the CLI's contract field); null on a CLI that does not report it. */
+  sampled_at: number | null
   auth_ok: boolean | null
   exhausted_until: number | null
   source: string | null
@@ -46,9 +48,10 @@ export function parseAccountUsage(raw: unknown): AccountUsage | null {
     r.five_hour_age_s,
     r.seven_day_age_s,
     r.exhausted_until,
+    r.sampled_at,
   ].map(numOrNull)
   if (nums.some((n) => n === undefined)) return null
-  const [five, seven, fiveReset, sevenReset, fiveAge, sevenAge, exhausted] = nums as Array<
+  const [five, seven, fiveReset, sevenReset, fiveAge, sevenAge, exhausted, sampled] = nums as Array<
     number | null
   >
   if ((fiveAge ?? 0) < 0 || (sevenAge ?? 0) < 0) return null
@@ -65,6 +68,7 @@ export function parseAccountUsage(raw: unknown): AccountUsage | null {
     seven_day_age_s: sevenAge!,
     auth_ok: (r.auth_ok as boolean | null | undefined) ?? null,
     exhausted_until: exhausted!,
+    sampled_at: sampled!,
     source: (r.source as string | null | undefined) ?? null,
   }
 }
@@ -130,13 +134,14 @@ function iso(epoch: number | null, unit: 's' | 'ms'): string | null {
 
 /**
  * Store one quota sample per enabled account that knows at least one window.
- * Returns the number of new rows. sampled_at = now - min(window ages), so a
- * cached reading that did not change since the last run dedupes (ON CONFLICT DO NOTHING).
+ * Returns the number of new rows, or null when the CLI could not be read (absent or failed). sampled_at is the
+ * CLI's own, else now - min(window ages); either way a cached reading that did not change since the last run
+ * dedupes (ON CONFLICT DO NOTHING).
  * Percentages are clamped to the column's 0-100 range; an unrepresentable epoch is stored as NULL.
  */
-export async function collectQuota(sql: SQL, now = Date.now()): Promise<number> {
+export async function collectQuota(sql: SQL, now = Date.now()): Promise<number | null> {
   const accounts = await readUsage()
-  if (!accounts) return 0
+  if (!accounts) return null
 
   const machine = currentMachine()
   const rows: Array<Record<string, unknown>> = []
@@ -147,7 +152,7 @@ export async function collectQuota(sql: SQL, now = Date.now()): Promise<number> 
       (x): x is number => typeof x === 'number',
     )
     const age = ages.length > 0 ? Math.min(...ages) : 0
-    const sampledAt = iso(now - Math.round(age * 1000), 'ms')
+    const sampledAt = iso(a.sampled_at, 's') ?? iso(now - Math.round(age * 1000), 'ms')
     if (!sampledAt) continue
     rows.push({
       account: a.id,

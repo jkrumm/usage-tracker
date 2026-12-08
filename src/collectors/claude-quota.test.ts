@@ -64,6 +64,30 @@ describePg('collectQuota (Postgres)', () => {
     expect(row).toEqual({ sampled_at: 1_000_000 - 79_000, n: 1 })
   })
 
+  test('stores the CLI sampled_at: the same one dedupes, a changed one inserts', async () => {
+    fakeCli({ accounts: [acct({ sampled_at: 900 })] })
+    expect(await collectQuota(db, 1_000_000)).toBe(1)
+    // a later run whose ages would date it elsewhere
+    fakeCli({ accounts: [acct({ sampled_at: 900, five_hour_age_s: 1, seven_day_age_s: 1 })] })
+    expect(await collectQuota(db, 1_060_000)).toBe(0)
+    fakeCli({ accounts: [acct({ sampled_at: 960 })] })
+    expect(await collectQuota(db, 1_120_000)).toBe(1)
+    const rows =
+      await db`SELECT extract(epoch FROM sampled_at)::int AS at FROM usage.quota_samples ORDER BY sampled_at`
+    expect([...rows]).toEqual([{ at: 900 }, { at: 960 }])
+  })
+
+  test('an account without a session limit stores a NULL 5h window', async () => {
+    fakeCli({
+      accounts: [
+        acct({ session_limit: false, five_hour: null, five_hour_age_s: null, sampled_at: 900 }),
+      ],
+    })
+    expect(await collectQuota(db, 1_000_000)).toBe(1)
+    const [row] = await db`SELECT five_hour_pct, seven_day_pct FROM usage.quota_samples`
+    expect(row).toEqual({ five_hour_pct: null, seven_day_pct: 88 })
+  })
+
   test('skips disabled accounts and accounts with both windows null', async () => {
     fakeCli({
       accounts: [
@@ -106,14 +130,14 @@ describePg('collectQuota (Postgres)', () => {
     })
   })
 
-  test('a missing CLI is a silent skip', async () => {
+  test('a missing CLI is a silent skip that reads as unread', async () => {
     process.env.USAGE_CLAUDE_ACCOUNT_BIN = join(dir, 'nope')
-    expect(await collectQuota(db)).toBe(0)
+    expect(await collectQuota(db)).toBeNull()
   })
 
   test('a non-zero exit stores nothing', async () => {
     fakeCli({ accounts: [acct({})] }, 3)
-    expect(await collectQuota(db)).toBe(0)
+    expect(await collectQuota(db)).toBeNull()
   })
 
   test('a malformed entry is skipped, the others are kept', async () => {
@@ -131,7 +155,7 @@ describePg('collectQuota (Postgres)', () => {
 
   test('non-JSON output stores nothing', async () => {
     fakeCli('oops')
-    expect(await collectQuota(db)).toBe(0)
+    expect(await collectQuota(db)).toBeNull()
   })
 })
 

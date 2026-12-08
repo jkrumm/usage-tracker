@@ -107,7 +107,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   let picks = 0
   if (opts.accounts ?? (!opts.only && !opts.collectors)) {
     try {
-      quota = await collectQuota(sql)
+      quota = (await collectQuota(sql)) ?? 0
     } catch (err) {
       log.error(`claude-quota: ${err instanceof Error ? err.message : String(err)}`)
     }

@@ -83,8 +83,8 @@ slot time a lead pays per check); a new suite must keep its state private (a `sc
 
 ## Deploy
 
-`make deploy` is a thin alias for `make install-agent`
-(`launchd/install-agent.sh`): it renders
+`make deploy` runs `install-agent` and `install-quota-agent` (60 s `quota-sample`).
+`launchd/install-agent.sh` renders
 `~/Library/LaunchAgents/com.jkrumm.usage-tracker.plist`, then
 bootout/bootstrap/kickstart it. The agent runs
 `bun run src/cli.ts ingest` every 900s under `jobrun` (dotfiles; `--timeout 600`,
@@ -97,7 +97,7 @@ is built at spawn by `usagePgUrl()` (role `usage`, password via `secrets-run rea
 overrides). Schema changes ship as a new `migrations/pg` file and `make pg-migrate` before the deploy.
 `make install-report-agent` installs the separate weekly report agent (`launchd/install-report-agent.sh`, label
 `com.jkrumm.usage-tracker-report`, Monday 07:00 under `jobrun --every 604800`; it never reloads the ingest or prices
-agents; `make uninstall-report-agent`). `make deploy` does not install it: a new host runs both installers.
+agents; `make uninstall-report-agent`). `make deploy` does not install it: a new host runs it after `make deploy`.
 `make install-prices-agent` installs the separate daily `prices-sync` agent (`launchd/install-prices-agent.sh`; it never
 reloads the ingest agent, and `prices-sync` resolves the Postgres password itself at spawn).
 

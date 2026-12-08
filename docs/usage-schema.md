@@ -335,7 +335,7 @@ machine we do not collect, a model without a price). It stays in `window_interva
 `usage-tracker window` prints it per window (moved, attributed, residual). Last 7 days at deploy (2026-10-30): 1.1 % of the
 5 h points and 2.7 % of the 7 d points across the three accounts; per account at most 2.1 % (5 h) and 5.8 % (7 d).
 
-**Limits.** `quota_samples.sampled_at` is `now - min(window ages)` (the collector), so a window observed earlier than its
+**Limits.** `quota_samples.sampled_at` is the reading's youngest window (the CLI's `sampled_at`, older rows `now - min(window ages)`), so a window observed earlier than its
 sibling in the same reading is dated late and its movement can land on later records; nothing in the table says which. The meters move in whole points: a 7-day tick lands in one 15-minute interval and the sessions in the other
 intervals get 0, so a single session's 7-day share is noisy and only sums over many sessions (means, lanes, repos) are
 trustworthy; the 5 h window ticks more often. Shares are points of *that account's* window and a Max 20x point (`iu`) is

@@ -1,8 +1,9 @@
-.PHONY: help install repair restamp-claude-code backfill-events backfill-argo import-sqlite-state pg-migrate prices-sync prices-seed-history install-prices-agent uninstall-prices-agent install-report-agent uninstall-report-agent report test budget iu-portal iu-portal-setup ingest backfill ingest-iumac stats quota window window-fit sources billing-audit typecheck format lint check deploy verify version install-agent uninstall-agent logs
+.PHONY: help install repair restamp-claude-code backfill-events backfill-argo import-sqlite-state pg-migrate prices-sync prices-seed-history install-prices-agent uninstall-prices-agent install-report-agent uninstall-report-agent install-quota-agent uninstall-quota-agent report test budget iu-portal iu-portal-setup ingest backfill ingest-iumac stats quota window window-fit sources billing-audit typecheck format lint check deploy verify version install-agent uninstall-agent logs
 
 LABEL := com.jkrumm.usage-tracker
 PRICES_LABEL := com.jkrumm.usage-tracker-prices
 REPORT_LABEL := com.jkrumm.usage-tracker-report
+QUOTA_LABEL := com.jkrumm.usage-tracker-quota
 
 # Tests: the Postgres suites choose their admin connection in src/pg/testing.ts (the unix socket of the mini's cluster,
 # or USAGE_TEST_PG_URL / USAGE_TEST_PG_USER+PASSWORD over TCP); with none they skip visibly.
@@ -129,13 +130,22 @@ uninstall-report-agent: ## Stop + remove the weekly report LaunchAgent
 	rm -f $$HOME/Library/LaunchAgents/$(REPORT_LABEL).plist $$HOME/.local/state/jobs/$(REPORT_LABEL).json
 	@echo "removed $(REPORT_LABEL)"
 
+install-quota-agent: ## Install + start the 60 s quota-sample LaunchAgent (does not touch the other agents)
+	bash launchd/install-quota-agent.sh
+
+uninstall-quota-agent: ## Stop + remove the quota-sample LaunchAgent
+	launchctl bootout gui/$$(id -u)/$(QUOTA_LABEL) 2>/dev/null || true
+	rm -f $$HOME/Library/LaunchAgents/$(QUOTA_LABEL).plist $$HOME/.local/state/jobs/$(QUOTA_LABEL).json
+	@echo "removed $(QUOTA_LABEL)"
+
 install-agent: ## Install + start the 15-min ingest LaunchAgent
 	bash launchd/install-agent.sh
 
-deploy: install-agent ## Ship the default branch: (re)install + kickstart the LaunchAgent
+deploy: install-agent install-quota-agent ## Ship the default branch: (re)install the ingest and quota LaunchAgents
 
-verify: ## Probe the running LaunchAgent + source freshness (exit 0 = loaded, log fresh, no stale source)
+verify: ## Probe the running LaunchAgents + source freshness (exit 0 = both loaded, log fresh, no stale source)
 	@launchctl print gui/$$(id -u)/$(LABEL) >/dev/null 2>&1 || { echo "verify: $(LABEL) not loaded"; exit 1; }
+	@launchctl print gui/$$(id -u)/$(QUOTA_LABEL) >/dev/null 2>&1 || { echo "verify: $(QUOTA_LABEL) not loaded"; exit 1; }
 	@log="$$HOME/Library/Logs/usage-tracker.log"; \
 	  [ -f "$$log" ] || { echo "verify: $$log missing"; exit 1; }; \
 	  age=$$(( $$(date +%s) - $$(stat -f %m "$$log") )); \

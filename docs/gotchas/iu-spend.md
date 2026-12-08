@@ -53,8 +53,11 @@
   with `--source` or an injected collector set; run summary shows `quota=+N picks=+N`). `quota_samples` PK
   `(account, sampled_at, machine)`: one row per enabled account with at least one known window, from
   `claude-account usage --json` (cache-only, 5 s timeout, token env scrubbed; missing binary = silent skip,
-  `USAGE_CLAUDE_ACCOUNT_BIN`). `sampled_at = now − min(window ages)`, so an unchanged cached sample dedupes via
-  `ON CONFLICT DO NOTHING`; percentages are clamped to the column's 0-100. `account_picks` PK `(ts, lane, machine)`: one
+  `USAGE_CLAUDE_ACCOUNT_BIN`). `quota_samples` is also filled every 60 s by the LaunchAgent
+  `com.jkrumm.usage-tracker-quota` (`quota-sample`, `launchd/install-quota-agent.sh`, installed by `make deploy`; the table
+  Argo reads, so its age must not follow the 900 s ingest; exit 1 when the CLI is absent or fails). `sampled_at` is the CLI's
+  own per-account `sampled_at` (the reading's time, what freshness is judged by), else `now − min(window ages)`, so an
+  unchanged cached sample dedupes via `ON CONFLICT DO NOTHING`; percentages are clamped to the column's 0-100. `account_picks` PK `(ts, lane, machine)`: one
   row per line of `~/.local/share/claude-accounts/picks.jsonl` (`USAGE_ACCOUNT_PICKS`), read by byte offset kept in
   `collector_state` under `account-picks` (advanced in the same transaction as the rows; resets when the file shrinks,
   malformed lines are skipped). `picked` is an opaque string — an account id or the `spill` sentinel; `snapshot` is the

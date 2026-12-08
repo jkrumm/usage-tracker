@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { buildBudget, buildExplain, formatBudget, formatExplain } from './budget.ts'
-import { formatQuotaReport } from './collectors/claude-quota.ts'
+import { collectQuota, formatQuotaReport } from './collectors/claude-quota.ts'
 import { collectors } from './collectors/index.ts'
 import { DEFAULT_IU_KEY, IU_KEYS, iuKeyDef } from './iu-keys.ts'
 import { collectPortal, iuPortalFreshnessAll } from './collectors/iu-portal.ts'
@@ -54,6 +54,7 @@ COMMANDS
     --dry-run            Report rows and dollars per model that would change, without writing
   quota                  Claude account 5h/7d quota series + picker decisions
     --days <N>           Window in days (default 7)
+  quota-sample           Store the current Claude account quota readings only (the 60 s agent); exit 1 when the CLI cannot be read
   budget [--key <id>]    IU cap per key (rolling 30 days): portal cost vs the limit, drop-off, portal vs tracked per day/model
     --explain <model>    Day-by-day portal vs tracked for one model: tokens, implied rate, tracked cost by source
   iu-portal [--key <id>] Fetch the IU portal cost report now, every key unless given (ignores the hourly throttle)
@@ -111,6 +112,7 @@ const COMMANDS = new Set([
   'health',
   'repair',
   'quota',
+  'quota-sample',
   'iu-portal',
   'credit',
   'stats',
@@ -186,6 +188,17 @@ async function main(): Promise<number> {
       const unpricedLine = formatUnpricedLine(summary.unpriced)
       if (unpricedLine) process.stdout.write(`${unpricedLine}\n`)
       return failed || staleError || stale.length > 0 ? 1 : 0
+    }
+
+    if (cmd === 'quota-sample') {
+      const added = await collectQuota(sql)
+      if (added === null) {
+        process.stderr.write('quota-sample: claude-account could not be read\n')
+        return 1
+      }
+      // Silent when nothing changed: a line a minute would only bury the real ones.
+      if (added > 0) process.stdout.write(`quota-sample: +${added}\n`)
+      return 0
     }
 
     if (cmd === 'health') {
