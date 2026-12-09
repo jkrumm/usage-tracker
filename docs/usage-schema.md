@@ -491,10 +491,11 @@ and a `metric {name, value, unit}`. The thresholds are `FINDING_THRESHOLDS` (`we
 - `compaction-rate:<lane>`: a main lane (`interactive`, `wave_mother`, `lead`, `worker`, `fan_worker`) with at least 5 sessions and at
   least 0.5 compactions per session; metric `compactions_per_session`.
 - `cache-ratio:<lane>`: a main lane with at least 200 requests and a cache hit ratio below 0.90; metric `cache_hit_ratio`.
+- `cache-zero:<workflow>/<model>`: a gateway workflow and model group (`source='gateway'`) with at least 140 calls in the week, a median prompt above the model's minimum (512 for `claude*`, 1024 for `gpt*`; other families are not judged) and no cache read at all (`zeroCacheGroups` in `src/report.ts`; groups in `ZERO_CACHE_ALLOW` are skipped); metric `cache_read_tokens` 0. Proposal: move the fixed instructions into a cached system block in agent-workflows. The claim prices the group's prompts at list price as uncached input.
 
 **Effect tracking.** The same rules run on the previous week. A finding in both weeks prints `prev -> now (delta)` of its metric
 (`trend: recurring`), one only in this week is `new`, one only in the previous week is listed under Resolved with its last value.
-Every rule needs Claude data in the week, and the window rules (`subagent-effort`, `role-tier`, both 7d) also need 7d readings: a rule
+Every rule but `cache-zero` needs Claude data in the week (`cache-zero` needs gateway records in it), and the window rules (`subagent-effort`, `role-tier`, both 7d) also need 7d readings: a rule
 not measured this week lists last week's findings under **Unknown** (`unknown` in the JSON), not Resolved; a rule not measured last week
 makes a present finding `unmeasured`, not `new`. 5h readings never stand in for 7d ones. An empty current week still renders Findings (Resolved, Unknown) before the coverage.
 

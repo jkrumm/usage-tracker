@@ -13,6 +13,8 @@ import { join } from 'node:path'
 import { loadChanges, parseChanges, type ChangeRecord } from './changes.ts'
 import { migratedDb } from './pg/fixture.ts'
 import { describePg } from './pg/testing.ts'
+import { upsertRecords, type WriterRecord } from './pg/writer.ts'
+import { ZERO_CACHE_ALLOW } from './report.ts'
 import {
   FINDING_THRESHOLDS,
   formatWeekly,
@@ -174,6 +176,7 @@ describePg('weekly report', () => {
     roleTier: { minShare: 0.25, minSpawnsPerModel: 2, minRatio: 2 },
     compactionRate: { minSessions: 2, minPerSession: 0.5 },
     cacheRatio: { maxRatio: 0.9, minRequests: 2 },
+    cacheZero: { minCalls: 140 },
   }
   const NOW = new Date('2026-10-30T12:00:00Z')
 
@@ -577,6 +580,44 @@ describePg('weekly report', () => {
     expect(r.verdict.lines[2]).toBe('5 findings (3 new, 2 recurring), 1 resolved since 2026-W42.')
   })
 
+  test('cache-zero: a gateway group with 200 calls and no cache read is a finding; 100 calls and an allow-listed group are not', async () => {
+    const sql = await db.sql()
+    const W33 = Date.parse('2026-08-10T00:00:00Z')
+    const W32 = W33 - 7 * 86_400_000
+    const gateway = (prefix: string, n: number, workflow: string, base: number): WriterRecord[] =>
+      Array.from({ length: n }, (_, i) => ({
+        sourceId: `${prefix}${i}`,
+        grain: 'message',
+        ts: at(base, 1 + i / 1000),
+        model: 'claude-haiku-5-5',
+        project: 'agent-workflows',
+        inputTokens: 2000,
+        outputTokens: 10,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        cacheWrite1hTokens: 0,
+        reasoningTokens: 0,
+        raw: { workflow },
+      }))
+    await upsertRecords(sql, 'gateway', [
+      ...gateway('tri', 200, 'factory-triage', W33),
+      ...gateway('rev', 100, 'factory-review', W33),
+      ...gateway('lst', 200, 'listed-group', W33),
+      ...gateway('pri', 200, 'factory-triage', W32),
+    ])
+    ZERO_CACHE_ALLOW.push({ workflow: 'listed-group', model: 'claude-haiku-5-5', reason: 'test' })
+    try {
+      const r = await weeklyReport(sql, { week: '2026-W33', thresholds: th })
+      const cz = r.findings.filter((f) => f.rule === 'cache-zero')
+      expect(cz.map((f) => f.id)).toEqual(['cache-zero:factory-triage/claude-haiku-5-5'])
+      expect(cz[0]?.claim).toContain('made 200 calls')
+      expect(cz[0]?.metric).toEqual({ name: 'cache_read_tokens', value: 0, unit: 'tokens' })
+      expect(cz[0]?.trend).toEqual({ status: 'recurring', prev: 0, delta: 0 })
+    } finally {
+      ZERO_CACHE_ALLOW.length = 0
+    }
+  })
+
   test('the production thresholds are the documented ones and keep a small week quiet', async () => {
     expect(FINDING_THRESHOLDS).toEqual({
       skillSize: { minLoads: 20, minAvgChars: 8000 },
@@ -584,6 +625,7 @@ describePg('weekly report', () => {
       roleTier: { minShare: 0.2, minSpawnsPerModel: 5, minRatio: 2 },
       compactionRate: { minSessions: 5, minPerSession: 0.5 },
       cacheRatio: { maxRatio: 0.9, minRequests: 200 },
+      cacheZero: { minCalls: 140 },
     })
     const r = await week(FINDING_THRESHOLDS)
     expect(r.findings).toEqual([])

@@ -444,6 +444,83 @@ export function formatStale(stale: StaleSource[]): string {
     .join('\n')
 }
 
+/** Groups whose prompts are unique per call, so no cache can help them; each entry names why. Empty until a group needs one. */
+export const ZERO_CACHE_ALLOW: Array<{ workflow: string; model: string; reason: string }> = []
+
+export interface ZeroCacheGroup {
+  workflow: string
+  model: string
+  calls: number
+  medianPrompt: number
+  /** The prompt size below which the model's cache never engages (512 Claude, 1024 OpenAI). */
+  minPrompt: number
+  /** The group's prompts at list price as uncached input (no cache read in the group, so every prompt token is input); null when the model has no price on record. */
+  uncachedUsd: number | null
+}
+
+export interface ZeroCacheOptions {
+  /** The window `[from, to)`: the weekly report passes its ISO week. */
+  from: Date
+  to: Date
+  /** Calls a group needs to be returned. */
+  minCalls: number
+}
+
+/** The prompt size below which a model's cache never engages; null for a family the rule does not judge. */
+function cacheMinimum(model: string): number | null {
+  if (model.startsWith('claude')) return 512
+  if (model.startsWith('gpt')) return 1024
+  return null
+}
+
+/**
+ * A gateway workflow and model group that sends prompts long enough to cache and reads none: a route that quietly stopped
+ * caching. Reads usage.records_unique, gateway rows only, with the cache fields the gateway reports for each call.
+ */
+export async function zeroCacheGroups(
+  sql: SQL,
+  { from, to, minCalls }: ZeroCacheOptions,
+): Promise<ZeroCacheGroup[]> {
+  const rows = (await sql`
+    WITH calls AS (
+      SELECT coalesce(lane_detail->>'workflow', lane_detail->>'caller', '(none)') AS workflow, model, ts, grain,
+             input_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens AS prompt,
+             cache_read_tokens AS cache_read
+      FROM usage.records_unique
+      WHERE source = 'gateway' AND outcome = 'ok' AND model IS NOT NULL
+        AND ts >= ${from.toISOString()}::timestamptz AND ts < ${to.toISOString()}::timestamptz)
+    SELECT c.workflow, c.model, count(*)::int AS calls,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY c.prompt::float8) AS median_prompt,
+           sum(c.cache_read)::float8 AS cache_read,
+           sum(p.cost_usd)::float8 AS uncached_usd
+    FROM calls c
+    CROSS JOIN LATERAL usage.compute_cost(c.model, c.ts, c.prompt, 0, 0, 0, 0, 0, c.grain, NULL) p
+    GROUP BY c.workflow, c.model`) as Array<{
+    workflow: string
+    model: string
+    calls: number
+    median_prompt: number
+    cache_read: number
+    uncached_usd: number | null
+  }>
+  const groups: ZeroCacheGroup[] = []
+  for (const row of rows) {
+    const minimum = cacheMinimum(row.model)
+    if (minimum === null || Number(row.calls) < minCalls) continue
+    if (Number(row.cache_read) > 0 || Number(row.median_prompt) <= minimum) continue
+    if (ZERO_CACHE_ALLOW.some((a) => a.workflow === row.workflow && a.model === row.model)) continue
+    groups.push({
+      workflow: row.workflow,
+      model: row.model,
+      calls: Number(row.calls),
+      medianPrompt: Number(row.median_prompt),
+      minPrompt: minimum,
+      uncachedUsd: row.uncached_usd === null ? null : Number(row.uncached_usd),
+    })
+  }
+  return groups.sort((a, b) => b.calls - a.calls || a.workflow.localeCompare(b.workflow))
+}
+
 /** Share of the last 7 days' tokens with no repo above which `health` fails (docs/usage-schema.md §Attribution health). */
 export const REPO_NULL_SHARE_LIMIT = 0.1
 const ATTRIBUTION_DAYS = 7

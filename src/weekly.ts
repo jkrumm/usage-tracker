@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SQL } from 'bun'
 import type { ChangeExposure, ChangeNote, ChangeRecord } from './changes.ts'
+import { zeroCacheGroups, type ZeroCacheGroup } from './report.ts'
 import {
   fitWeights,
   REFERENCE_FAMILY,
@@ -78,6 +79,8 @@ export interface FindingThresholds {
   compactionRate: { minSessions: number; minPerSession: number }
   /** cache-ratio: a main lane with at least `minRequests` requests and a cache hit ratio below `maxRatio`. */
   cacheRatio: { maxRatio: number; minRequests: number }
+  /** cache-zero: a gateway workflow and model group with at least `minCalls` calls in the week, a median prompt above the model minimum and no cache read. */
+  cacheZero: { minCalls: number }
 }
 
 export const FINDING_THRESHOLDS: FindingThresholds = {
@@ -86,6 +89,7 @@ export const FINDING_THRESHOLDS: FindingThresholds = {
   roleTier: { minShare: 0.2, minSpawnsPerModel: 5, minRatio: 2 },
   compactionRate: { minSessions: 5, minPerSession: 0.5 },
   cacheRatio: { maxRatio: 0.9, minRequests: 200 },
+  cacheZero: { minCalls: 140 },
 }
 
 /** Lanes whose cache ratio and compaction rate say something about a prompt we own (a subagent's prefix is the parent's). */
@@ -262,6 +266,10 @@ interface WeekData {
   lanes: Map<string, LaneData>
   /** Keyed by the ORIGINAL skill name (untrusted text); only `skillLabels` makes it showable. */
   skills: Map<string, SkillAgg>
+  /** Gateway records in the week: decides whether the cache-zero rule is measured. */
+  gateway: boolean
+  /** Gateway groups with a median prompt above the model minimum and no cache read (cache-zero judges them). */
+  zeroCache: ZeroCacheGroup[]
 }
 
 /** A skill name is shown only if it looks like a skill name (no dots: no hostnames or addresses); the rest is `(other)`. */
@@ -373,7 +381,13 @@ async function loadWeek(tx: SQL, from: Date, to: Date): Promise<WeekData> {
   for (const r of requests as Record<string, unknown>[]) lane(r.lane).requests = num(r.n)
   for (const r of sessions as Record<string, unknown>[]) lane(r.lane).sessions = num(r.n)
 
+  const gatewayRows = await tx`
+    SELECT count(*)::int AS n FROM usage.records_unique
+    WHERE source = 'gateway' AND ts >= ${f}::timestamptz AND ts < ${t}::timestamptz`
+  const zeroCache = await zeroCacheGroups(tx, { from, to, minCalls: 1 })
   return {
+    gateway: num((gatewayRows[0] as Record<string, unknown> | undefined)?.n) > 0,
+    zeroCache,
     readings: {
       five: num((readings[0] as Record<string, unknown> | undefined)?.five),
       seven: num((readings[0] as Record<string, unknown> | undefined)?.seven),
@@ -618,22 +632,49 @@ function findingsFor(d: WeekData, th: FindingThresholds = FINDING_THRESHOLDS): R
       metric: { name: 'cache_hit_ratio', value: round(ratio), unit: 'ratio' },
     })
   }
+  for (const g of d.zeroCache) {
+    if (g.calls < th.cacheZero.minCalls) continue
+    const workflow = clean(g.workflow)
+    const model = clean(g.model)
+    const subject = `${workflow}/${model}`
+    const cost =
+      g.uncachedUsd === null
+        ? 'no list price on record'
+        : `$${f2(g.uncachedUsd)} of uncached input at list price`
+    out.push({
+      id: `cache-zero:${subject}`,
+      rule: 'cache-zero',
+      subject,
+      claim: `Gateway workflow "${workflow}" on ${model} made ${int(g.calls)} calls in the week and read no cache: median prompt ${int(g.medianPrompt)} tokens, ${cost}.`,
+      proposal: `Move the fixed instructions of the "${workflow}" prompt in agent-workflows into a cached system block ahead of the per-call input, so its prefix is read from cache.`,
+      metric: { name: 'cache_read_tokens', value: 0, unit: 'tokens' },
+    })
+  }
   return out
 }
 
-const RULE_ORDER = ['skill-size', 'subagent-effort', 'role-tier', 'compaction-rate', 'cache-ratio']
+const RULE_ORDER = [
+  'skill-size',
+  'subagent-effort',
+  'role-tier',
+  'compaction-rate',
+  'cache-ratio',
+  'cache-zero',
+]
 
-/** Rules that read the 7d window (their metric is 7d points); every rule reads Claude Code records or events. */
+/** Rules that read the 7d window (their metric is 7d points). Every rule but cache-zero reads Claude Code records or events; cache-zero reads gateway records. */
 const WINDOW_RULES = new Set(['subagent-effort', 'role-tier'])
 
 /** What a week can say: `claude` = Claude Code records exist, `sevenDay` = the 7d window has readings. */
 export interface Measured {
   claude: boolean
   sevenDay: boolean
+  /** Gateway records exist in the week: what cache-zero reads. */
+  gateway?: boolean
 }
 
 const measuredFor = (rule: string, m: Measured) =>
-  m.claude && (!WINDOW_RULES.has(rule) || m.sevenDay)
+  rule === 'cache-zero' ? m.gateway === true : m.claude && (!WINDOW_RULES.has(rule) || m.sevenDay)
 
 /** A rule not measured this week leaves last week's findings `unknown` (never resolved); not measured last week, a present one is `unmeasured` (never new). */
 export function trackFindings(
@@ -800,8 +841,8 @@ export async function weeklyReport(sql: SQL, opts: WeeklyOptions = {}): Promise<
     findingsFor(cur, th),
     findingsFor(prev, th),
     {
-      cur: { claude: curClaude, sevenDay: cw.sevenDay },
-      prev: { claude: prevClaude, sevenDay: pw.sevenDay },
+      cur: { claude: curClaude, sevenDay: cw.sevenDay, gateway: cur.gateway },
+      prev: { claude: prevClaude, sevenDay: pw.sevenDay, gateway: prev.gateway },
     },
   )
 
