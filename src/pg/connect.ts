@@ -8,11 +8,12 @@ const PASSWORD_REF = 'op://mini/vps-dev/SHARED_USAGE_DB_PASSWORD'
 
 function usagePgUrl(env: NodeJS.ProcessEnv = process.env): string {
   if (env.USAGE_PG_URL) return env.USAGE_PG_URL
+  // No timeout here: the agents run as ProcessType Background, where on a loaded host this 0.1 s read has
+  // taken over 20 s. Each run is already bounded by its `jobrun --timeout`.
   const proc = Bun.spawnSync(['secrets-run', 'read', PASSWORD_REF], {
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',
-    timeout: 10_000,
   })
   const password = proc.stdout.toString().trim()
   if (proc.exitCode !== 0 || !password) {
