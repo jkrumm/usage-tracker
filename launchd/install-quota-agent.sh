@@ -37,7 +37,8 @@ cat > "$TMP" <<PLIST
     <string>${LABEL}</string>
 
     <!-- Under jobrun (state in ~/.local/state/jobs, graded by jobs-grade): --every 60 is the cadence the grade
-         expects, --timeout 30 the run deadline. -->
+         expects. --timeout 45 is the run deadline: under host load a cold start plus the bounded waits (secrets-run 10 s,
+         Postgres connect 15 s, claude-account 5 s) overran 30 s. 45 + the 10 s KILL grace stays inside the 60 s cadence. -->
     <key>ProgramArguments</key>
     <array>
         <string>${JOBRUN}</string>
@@ -47,7 +48,7 @@ cat > "$TMP" <<PLIST
         <string>--every</string>
         <string>60</string>
         <string>--timeout</string>
-        <string>30</string>
+        <string>45</string>
         <string>--</string>
         <string>${BUN}</string>
         <string>run</string>

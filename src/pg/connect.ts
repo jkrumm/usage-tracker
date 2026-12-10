@@ -12,6 +12,7 @@ function usagePgUrl(env: NodeJS.ProcessEnv = process.env): string {
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',
+    timeout: 10_000,
   })
   const password = proc.stdout.toString().trim()
   if (proc.exitCode !== 0 || !password) {
