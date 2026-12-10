@@ -36,7 +36,7 @@
 - **Tool vocabulary** (migration 0021, `docs/usage-schema.md` §Tool vocabulary): `usage.tool_of(source, lane, lane_detail)` is the one
   mapping from a record to Argo's "Tool" dimension (`interactive`, `lead`, `reviewer`, `Explore`, `review`, `research`, `podcast`, `audio`,
   `eval`, `teamchat`, ...), exposed as the `tool` column of `usage.records_unique` and `stats --by tool`. `lane` / `lane_detail` stay
-  verbatim (steps and angles remain queryable); a rule change is a new migration with `CREATE OR REPLACE FUNCTION`, nothing is stored.
+  verbatim (steps and angles remain queryable); a rule change is a new migration with `CREATE OR REPLACE FUNCTION ... PARALLEL SAFE` (without the clause no `records_unique` query gets parallel workers), nothing is stored.
 - **Repo attribution** (`docs/usage-schema.md` §Normalization, §Repair and session evidence): `records.repo` is Argo's "project" dimension and
   comes from `classifyRepo` (path, bare slug, session transcript evidence, source owner, origin/caller, factory workflow), with renames and folds applied
   to every result: **nothing is kept under an old name** (`iu/prometheus-epx` is `iu/epos-ai-teamchat-athena`, `iu/prometheus-scripts` is

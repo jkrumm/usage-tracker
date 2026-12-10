@@ -98,6 +98,13 @@ describePg('usage.tool_of', () => {
     expect(cols[0].column_name).toBe('tool')
   })
 
+  // A CREATE OR REPLACE without the clause would silently make every records_unique scan single-process again.
+  test('is parallel safe, so records_unique scans can use workers', async () => {
+    const [row] =
+      await db`SELECT proparallel FROM pg_proc WHERE oid = 'usage.tool_of(text,text,jsonb)'::regprocedure`
+    expect(row.proparallel).toBe('s')
+  })
+
   test('no value contains a colon and every lane maps', async () => {
     for (const [source, lane, detail] of CASES) {
       const [row] = await db`

@@ -107,7 +107,7 @@ has no lane of its own (a `worker`; the role keeps the distinction). Sessions wi
 
 ### Tool vocabulary
 
-`usage.tool_of(source, lane, lane_detail)` (migration 0021, `LANGUAGE sql IMMUTABLE`, one CASE so it inlines) maps a record to the one short
+`usage.tool_of(source, lane, lane_detail)` (migration 0021, `LANGUAGE sql IMMUTABLE`, one CASE so it inlines; `PARALLEL SAFE` since 0030) maps a record to the one short
 name Argo's "Tool" dimension and `stats --by tool` show. `usage.records_unique` carries it as its last column, `tool`. `lane` and `lane_detail`
 stay verbatim, so every step, angle and role is still queryable; the tool only names the artifact-free kind. No value contains `:`.
 
@@ -127,7 +127,8 @@ steps fold); `research`, `research-gateway` -> `research`; `podcast`, `podcast.*
 `audio-proxy` (their workflow is the source name) -> `podcast` when the step is `podcast-*`, else `audio`; `door.speech`, `door.transcriptions` ->
 `audio`; `ab`, `ab-judge`, `bench`, `eval.*`, `cap.eval.*` -> `eval`; `narrative`, `narrative-polish`, `overview` -> `narrative`; `litellm`,
 `agent-gateway-opencode` (the workflow only repeats the source) -> `agw`; anything else -> the first dot segment of the workflow. A new
-workflow therefore shows up under its own name until a rule folds it; change the function in a new migration (`CREATE OR REPLACE`).
+workflow therefore shows up under its own name until a rule folds it; change the function in a new migration (`CREATE OR REPLACE ... PARALLEL SAFE`: a replace without the clause resets it, and every
+`records_unique` query then runs without parallel workers).
 
 ## Normalization
 
