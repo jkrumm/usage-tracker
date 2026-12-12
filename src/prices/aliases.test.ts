@@ -41,7 +41,7 @@ describePg('upsertAliases', () => {
       Number((await sql`SELECT count(*) AS n FROM usage.price_aliases`)[0].n)
     expect(await count()).toBe(ALIASES.length)
 
-    const gone = ALIASES.find((a) => a.model === 'hy3')!
+    const gone = ALIASES.find((a) => a.model === 'kimi-k2.7-code')!
     await upsertAliases(
       sql,
       ALIASES.filter((a) => a !== gone),

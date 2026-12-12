@@ -44,7 +44,7 @@ describePg('prices-sync', () => {
     const [row] =
       await sql`SELECT model_key, matched_by FROM usage.price_aliases WHERE model = 'deepseek-v4.1-flash'`
     expect(row).toMatchObject({ model_key: 'deepseek/deepseek-v4-flash', matched_by: 'data' })
-    expect(await count(sql, "source = 'openrouter'")).toBe(2)
+    expect(await count(sql, "source = 'openrouter'")).toBe(1)
   })
 
   test('a changed rate writes exactly one new row stamped with the fetch time', async () => {

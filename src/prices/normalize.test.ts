@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { OPENROUTER_FIXTURE } from './testing.ts'
 import {
   canonDecimal,
   droppedRate,
@@ -110,6 +111,14 @@ describe('normalizeOpenRouter', () => {
       cache_write_1h: null,
     })
     expect(normalizeOpenRouter({ id: 'x', pricing: { prompt: '-1', completion: '-1' } })).toBeNull()
+  })
+
+  test('a time-of-day override with its own rates becomes the off-peak window', () => {
+    const s = normalizeOpenRouter(OPENROUTER_FIXTURE.find((m) => m.id === 'tencent/hy3'))
+    expect(s?.offPeak?.rates.input).toBe('0.0825')
+    expect(s?.offPeak?.windows).toEqual([
+      { hours_utc: ['16:00-00:00'], weekdays: [1, 2, 3, 4, 5, 6, 7] },
+    ])
   })
 })
 

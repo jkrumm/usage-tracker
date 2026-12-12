@@ -98,7 +98,6 @@ export const ALIASES: readonly Alias[] = [
     'fireworks_ai/minimax-m3',
     "no first-party LiteLLM key; the reseller entry equals IU's measured 0.30/1.20",
   ),
-  manual('hy3', 'openrouter:tencent/hy3', 'absent from LiteLLM under a first-party key'),
   manual(
     'kimi-k2.7-code',
     'openrouter:moonshotai/kimi-k2.7-code',

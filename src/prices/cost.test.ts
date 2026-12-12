@@ -156,18 +156,10 @@ const CASES: Case[] = [
   },
   {
     name: 'openrouter fallback model',
-    model: 'hy3',
+    model: 'kimi-k2.7-code',
     ts: T('2026-10-28T12:00:00Z'),
     tokens: M({ input: 1e6 }),
-    usd: 0.132,
-    source: 'prices',
-  },
-  {
-    name: 'openrouter time-of-day override becomes an off-peak window',
-    model: 'hy3',
-    ts: WED_OFF,
-    tokens: M({ input: 1e6 }),
-    usd: 0.0825,
+    usd: 0.56,
     source: 'prices',
   },
   {
