@@ -73,9 +73,11 @@ time-window technique the retired `litellm` collector used, since the two logs
 share no session id to join on directly), preferring a window whose `project`
 matches the row's cwd to disambiguate concurrent agent-gateway sessions.
 `stampLane()` (`src/collectors/claude-code.ts`) only calls this fallback when
-`getSessionLane()` returns `undefined` (no line at all) — never when a line
-exists but its lane is null, which would otherwise mislabel a plain manual
-session that happens to overlap an agent-gateway window in time.
+`getSessionLane()` returns `undefined` (no line at all) and the entrypoint is
+absent or `sdk-cli`; any other entrypoint takes its own lane via
+`entrypointLane()`. It is never called when a line exists but its lane is
+null, which would otherwise mislabel a plain manual session that happens to
+overlap an agent-gateway window in time.
 
 ## Usage
 
