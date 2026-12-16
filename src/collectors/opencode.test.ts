@@ -247,7 +247,7 @@ describe('opencode collector', () => {
       expect(second.note).toBeUndefined()
     })
 
-    test('a changed file reads again, even under a coarse mtime clock', async () => {
+    test('a changed file (new row, later mtime) reads again', async () => {
       const cursor = await firstRead()
       const db = new Database(dbPath)
       insertMessage(db, 'msg-2')
@@ -257,6 +257,14 @@ describe('opencode collector', () => {
       const second = await opencodeCollector.collect({ cursor, full: false, log })
       expect(second.records).toHaveLength(2)
       expect(second.cursor).not.toBe(cursor)
+    })
+
+    test('an mtime-only change (same size) reads again', async () => {
+      const cursor = await firstRead()
+      const later = new Date(Date.now() + 5_000)
+      utimesSync(dbPath, later, later)
+      const second = await opencodeCollector.collect({ cursor, full: false, log })
+      expect(second.records).toHaveLength(1)
     })
 
     test('full: true reads despite a matching cursor', async () => {

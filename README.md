@@ -129,7 +129,9 @@ collectors/*  →  normalized UsageRecord  →  pg/writer.upsertRecords()  →  
   real change only even though hermes/feuer re-read their whole table every run.
 - Per-source watermarks live in `usage.collector_state`. Claude Code resumes by byte
   offset per file (advancing only past complete lines); the small agent DBs are
-  re-read whole each run and reconciled by upsert.
+  re-read whole each run and reconciled by upsert. OpenCode's store is large: an
+  unchanged one (size and mtime of the db and its `-wal`) is skipped, with a whole
+  read at least hourly.
 - One broken source never aborts the others — collectors are isolated and
   failures are recorded as `error`/`skipped` in `usage.collector_state`.
 
