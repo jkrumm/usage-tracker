@@ -463,7 +463,7 @@ function fatal(err: unknown): number {
     process.stderr.write(`${err.message}\n`)
     return 2
   }
-  const message = err instanceof Error ? err.message : String(err)
+  const message = err instanceof Error ? err.message || err.name : String(err)
   const detail = process.env.DEBUG && err instanceof Error ? (err.stack ?? message) : message
   process.stderr.write(`fatal: ${detail}\n`)
   return 1

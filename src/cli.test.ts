@@ -24,6 +24,9 @@ describe('a usage error exits 2 in one line, before connecting', () => {
     [['budget', '--key', 'nope'], '--key'],
     [['iu-portal', '--key', 'nope'], '--key'],
     [['ingest', '--source', 'nope'], '--source'],
+    [['quota', '--days'], '--days needs a value'],
+    [['window', '--account'], '--account needs a value'],
+    [['report', 'weekly', '--out'], '--out needs a value'],
   ]
   for (const [args, names] of cases) {
     test(args.join(' '), () => {
