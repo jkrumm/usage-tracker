@@ -12,8 +12,8 @@ push step.
 - `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `quota-sample`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
   `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`, `prices-seed-history`.
 - `src/ingest.ts` — the pipeline. One `connect()` (`src/pg/connect.ts`), each collector isolated, cursor and run
-  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState`, `records_total` = the
-  source's row count), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
+  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState` writes cursor, last run, status and note;
+  `sources` counts rows from `usage.records`), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
 - `src/collectors/<name>.ts` — one file per source, emits `UsageRecord`s; registered in `src/collectors/index.ts`.
 - `src/pg/` — `connect.ts`, `migrate.ts`, `cli.ts` (the Postgres commands); `writer.ts` (`upsertRecords`: records,
   sessions, cost via SQL), `sessions.ts`, `session-env.ts`, `state.ts`; `testing.ts` + `fixture.ts` (scratch-database

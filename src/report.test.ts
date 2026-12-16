@@ -173,4 +173,13 @@ describePg('report (Postgres)', () => {
     expect(text).toMatch(/33\.3%/)
     expect(text).toContain('boom')
   })
+
+  test('saveState stores no row count: sources counts usage.records', async () => {
+    await saveState(sql, 'claude-code', { cursor: 'c', status: 'ok' })
+    const [stored] =
+      await sql`SELECT records_total::int AS n FROM usage.collector_state WHERE source = 'claude-code'`
+    expect(stored.n).toBe(0)
+    const [row] = (await sourceStatus(sql)).filter((r) => r.source === 'claude-code')
+    expect(row?.records).toBe(3)
+  })
 })

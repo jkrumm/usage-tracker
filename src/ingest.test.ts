@@ -95,8 +95,10 @@ describePg('runIngest (Postgres)', () => {
 
   const state = async (source: string) => {
     const [row] = await sql`
-      SELECT cursor, last_status, last_note, records_total::int AS total, last_run_at IS NOT NULL AS ran
-      FROM usage.collector_state WHERE source = ${source}`
+      SELECT cs.cursor, cs.last_status, cs.last_note,
+             (SELECT count(*) FROM usage.records WHERE source = cs.source)::int AS total,
+             cs.last_run_at IS NOT NULL AS ran
+      FROM usage.collector_state cs WHERE cs.source = ${source}`
     return row
   }
 

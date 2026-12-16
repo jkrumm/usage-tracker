@@ -176,7 +176,7 @@ export async function sourceStatus(sql: SQL): Promise<SourceStatus[]> {
   // never log failures simply show 0 — only the bridge surfaces a real rate.
   const rows = await sql`
     SELECT cs.source                               AS source,
-           cs.records_total::float8                AS records,
+           coalesce(oc.total, 0)::float8           AS records,
            to_char(cs.last_run_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS "lastRunAt",
            cs.last_status                          AS "lastStatus",
            cs.last_note                            AS "lastNote",

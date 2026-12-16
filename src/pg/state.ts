@@ -17,18 +17,16 @@ export interface StateUpdate {
   note?: string | null
 }
 
-/** Record a run: cursor, last_run_at, status, note and the number of records the source has in usage.records. */
+/** Record a run: cursor, last_run_at, status and note. The row count is not stored: `sourceStatus` counts usage.records. */
 export async function saveState(sql: SQL, source: string, u: StateUpdate): Promise<void> {
   await sql`
-    INSERT INTO usage.collector_state AS cs (source, cursor, last_run_at, last_status, last_note, records_total)
-    VALUES (${source}, ${u.cursor ?? null}, now(), ${u.status}, ${u.note ?? null},
-            (SELECT count(*) FROM usage.records WHERE source = ${source}))
+    INSERT INTO usage.collector_state AS cs (source, cursor, last_run_at, last_status, last_note)
+    VALUES (${source}, ${u.cursor ?? null}, now(), ${u.status}, ${u.note ?? null})
     ON CONFLICT (source) DO UPDATE SET
       cursor = CASE WHEN ${u.cursor === undefined}::boolean THEN cs.cursor ELSE EXCLUDED.cursor END,
       last_run_at = EXCLUDED.last_run_at,
       last_status = EXCLUDED.last_status,
-      last_note = EXCLUDED.last_note,
-      records_total = EXCLUDED.records_total`
+      last_note = EXCLUDED.last_note`
 }
 
 /** Every stored session_env line (a few thousand rows): the baseline the hook-log scan is merged onto. */
