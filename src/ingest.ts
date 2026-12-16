@@ -4,6 +4,7 @@ import { collectQuota } from './collectors/claude-quota.ts'
 import { runCreditPass, type CreditPassOptions, type CreditPassResult } from './credit/index.ts'
 import { collectPortal, type PortalFetcher } from './collectors/iu-portal.ts'
 import { collectors as allCollectors } from './collectors/index.ts'
+import { withSpan, type Span } from 'basalt-server/telemetry'
 import { log } from './log.ts'
 import { markSessionEnvsPersisted, pendingSessionEnvs, useStoredSessionEnvs } from './models.ts'
 import { upsertSessionEvents } from './pg/events.ts'
@@ -128,12 +129,20 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   let picks = 0
   if (opts.accounts ?? (!opts.only && !opts.collectors)) {
     try {
-      quota = (await collectQuota(sql)) ?? 0
+      quota = await passSpan('quota', async (span) => {
+        const added = await collectQuota(sql)
+        span.setAttribute('usage.status', added === null ? 'skipped' : 'ok')
+        return added ?? 0
+      })
     } catch (err) {
       log.error(`claude-quota: ${err instanceof Error ? err.message : String(err)}`)
     }
     try {
-      picks = await collectPicks(sql, { full: opts.full })
+      picks = await passSpan('picks', async (span) => {
+        const added = await collectPicks(sql, { full: opts.full })
+        span.setAttribute('usage.status', 'ok')
+        return added
+      })
     } catch (err) {
       await recordPassError(sql, ACCOUNT_PICKS_SOURCE, err)
     }
@@ -143,7 +152,11 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   let portal = 0
   if (opts.portal ?? (!opts.only && !opts.collectors)) {
     try {
-      portal = await collectPortal(sql, { fetch: opts.portalFetch })
+      portal = await passSpan('portal', async (span) => {
+        const cells = await collectPortal(sql, { fetch: opts.portalFetch })
+        span.setAttribute('usage.status', 'ok')
+        return cells
+      })
     } catch (err) {
       log.error(`iu-portal: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -156,20 +169,24 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   let creditResult: IngestSummary['credit'] = null
   if (credit) {
     try {
-      const last = await loadCursor(sql, CREDIT_SOURCE)
-      if (last && Date.now() - Date.parse(last) < CREDIT_EVERY_MS) {
-        log.info('credit: ran within the last hour, skipped')
-        creditResult = 'throttled'
-      } else {
-        const startedAt = new Date().toISOString()
-        const done = await runCreditPass(sql, credit === true ? {} : credit)
-        creditResult = done
-        await saveState(sql, CREDIT_SOURCE, {
-          cursor: startedAt,
-          status: done.errors > 0 ? 'error' : 'ok',
-          note: `platform_cost=${done.platformCost} cycles=${done.cycles} errors=${done.errors}`,
-        })
-      }
+      await passSpan('credit', async (span) => {
+        const last = await loadCursor(sql, CREDIT_SOURCE)
+        if (last && Date.now() - Date.parse(last) < CREDIT_EVERY_MS) {
+          log.info('credit: ran within the last hour, skipped')
+          creditResult = 'throttled'
+          span.setAttribute('usage.status', 'skipped')
+        } else {
+          const startedAt = new Date().toISOString()
+          const done = await runCreditPass(sql, credit === true ? {} : credit)
+          creditResult = done
+          await saveState(sql, CREDIT_SOURCE, {
+            cursor: startedAt,
+            status: done.errors > 0 ? 'error' : 'ok',
+            note: `platform_cost=${done.platformCost} cycles=${done.cycles} errors=${done.errors}`,
+          })
+          span.setAttribute('usage.status', done.errors > 0 ? 'error' : 'ok')
+        }
+      })
     } catch (err) {
       await recordPassError(sql, CREDIT_SOURCE, err)
     }
@@ -181,20 +198,24 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   let repairResult: IngestSummary['repair'] = null
   if (repair) {
     try {
-      const last = await loadCursor(sql, REPAIR_SOURCE)
-      if (last && Date.now() - Date.parse(last) < REPAIR_EVERY_MS) {
-        log.info('repair: ran within the last hour, skipped')
-        repairResult = 'throttled'
-      } else {
-        const startedAt = new Date().toISOString()
-        const done = await repairAttribution(sql, repair === true ? {} : repair)
-        repairResult = done
-        await saveState(sql, REPAIR_SOURCE, {
-          cursor: startedAt,
-          status: 'ok',
-          note: `repo=${done.repo} workspace=${done.workspace} model=${done.model} issue=${done.issue} duplicates=${done.duplicates} gateway_sessions=${done.gatewaySessions}`,
-        })
-      }
+      await passSpan('repair', async (span) => {
+        const last = await loadCursor(sql, REPAIR_SOURCE)
+        if (last && Date.now() - Date.parse(last) < REPAIR_EVERY_MS) {
+          log.info('repair: ran within the last hour, skipped')
+          repairResult = 'throttled'
+          span.setAttribute('usage.status', 'skipped')
+        } else {
+          const startedAt = new Date().toISOString()
+          const done = await repairAttribution(sql, repair === true ? {} : repair)
+          repairResult = done
+          await saveState(sql, REPAIR_SOURCE, {
+            cursor: startedAt,
+            status: 'ok',
+            note: `repo=${done.repo} workspace=${done.workspace} model=${done.model} issue=${done.issue} duplicates=${done.duplicates} gateway_sessions=${done.gatewaySessions}`,
+          })
+          span.setAttribute('usage.status', 'ok')
+        }
+      })
     } catch (err) {
       await recordPassError(sql, REPAIR_SOURCE, err)
     }
@@ -204,8 +225,11 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   // (about 1 s); a failure is logged and recorded, not fatal, and the previous contents stay readable.
   if (opts.windowShare ?? (!opts.only && !opts.collectors)) {
     try {
-      const { rows } = await refreshWindowShare(sql)
-      await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'ok', note: `rows=${rows}` })
+      await passSpan('window-share', async (span) => {
+        const { rows } = await refreshWindowShare(sql)
+        await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'ok', note: `rows=${rows}` })
+        span.setAttribute('usage.status', 'ok')
+      })
     } catch (err) {
       await recordPassError(sql, WINDOW_SHARE_SOURCE, err)
     }
@@ -326,6 +350,15 @@ async function persistSessionEnv(sql: SQL): Promise<void> {
   markSessionEnvsPersisted(changes)
 }
 
+/** One pass of a run as a `usage.pass` span; a throw inside reaches the span first, then the caller's catch. */
+function passSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T> {
+  return withSpan(
+    'usage.pass',
+    { attributes: { 'usage.pass.name': name }, recordException: false },
+    fn,
+  )
+}
+
 async function runOne(
   sql: SQL,
   c: Collector,
@@ -337,22 +370,37 @@ async function runOne(
   }
 
   try {
-    const result = await c.collect({
-      cursor: opts.full ? null : await loadCursor(sql, c.source),
-      full: opts.full ?? false,
-      log,
-      syncIumac,
-    })
-    await persistSessionEnv(sql)
-    const { processed, newRows } = await upsertRecords(sql, c.source, result.records, {
-      defaultWorkspace: c.workspace ?? null,
-    })
-    // After the records: an events failure is recorded like any other and the cursor stays, the records are idempotent.
-    await upsertSessionEvents(sql, c.source, result.events ?? [])
+    // The span is inside the try: a throw reaches withSpan first (error.type, error status), then the catch stores it.
+    return await withSpan(
+      'usage.collector',
+      { attributes: { 'usage.source': c.source }, recordException: false },
+      async (span) => {
+        try {
+          const result = await c.collect({
+            cursor: opts.full ? null : await loadCursor(sql, c.source),
+            full: opts.full ?? false,
+            log,
+            syncIumac,
+          })
+          await persistSessionEnv(sql)
+          const { processed, newRows } = await upsertRecords(sql, c.source, result.records, {
+            defaultWorkspace: c.workspace ?? null,
+          })
+          // After the records: an events failure is recorded like any other and the cursor stays, the records are idempotent.
+          await upsertSessionEvents(sql, c.source, result.events ?? [])
 
-    const status = result.note && result.records.length === 0 ? 'skipped' : 'ok'
-    await saveState(sql, c.source, { cursor: result.cursor, status, note: result.note })
-    return { source: c.source, status, processed, newRows, note: result.note }
+          const status = result.note && result.records.length === 0 ? 'skipped' : 'ok'
+          await saveState(sql, c.source, { cursor: result.cursor, status, note: result.note })
+          span.setAttribute('usage.records.new', newRows)
+          span.setAttribute('usage.records.seen', processed)
+          span.setAttribute('usage.status', status)
+          return { source: c.source, status, processed, newRows, note: result.note } as const
+        } catch (err) {
+          span.setAttribute('usage.status', 'error')
+          throw err
+        }
+      },
+    )
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     log.error(`${c.source}: ${msg}`)

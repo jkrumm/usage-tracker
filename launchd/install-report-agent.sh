@@ -100,6 +100,11 @@ cat > "$TMP" <<PLIST
         <string>${HOME}/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
         <key>HOME</key>
         <string>${HOME}</string>
+        <!-- The host agent's loopback OTLP/HTTP receiver (no key): the report run exports its span and job metrics there. -->
+        <key>OTEL_EXPORTER_OTLP_ENDPOINT</key>
+        <string>http://127.0.0.1:4417</string>
+        <key>APP_ENV</key>
+        <string>prod</string>
     </dict>
 
     <key>ProcessType</key>

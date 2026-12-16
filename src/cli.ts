@@ -38,6 +38,7 @@ import { knownRepos } from './repo.ts'
 import { runPgCommand } from './pg/cli.ts'
 import { formatReprice, reprice } from './reprice.ts'
 import { loadChanges } from './changes.ts'
+import { runJob, startJobTelemetry, stopTelemetry } from './telemetry.ts'
 import { formatWeekly, parseIsoWeek, weeklyReport, writeWeekly } from './weekly.ts'
 import { formatWindow, WINDOW_BY_DIMS, windowShare, type WindowBy } from './window.ts'
 import { fitWeights, formatFit } from './window-fit.ts'
@@ -210,48 +211,51 @@ async function main(): Promise<number> {
   }
 
   checkUsage(cmd, rest)
+  if (cmd === 'ingest' || (cmd === 'report' && rest[0] === 'weekly')) startJobTelemetry()
   const sql = connect({ max: poolSizeFor(cmd) })
   try {
     if (cmd === 'ingest') {
-      const summary = await runIngest(sql, {
-        full: rest.includes('--full'),
-        only: flag(rest, '--source'),
-      })
-      for (const r of summary.results) {
-        const detail = r.note ? ` (${r.note})` : ''
+      return await runJob('ingest', async () => {
+        const summary = await runIngest(sql, {
+          full: rest.includes('--full'),
+          only: flag(rest, '--source'),
+        })
+        for (const r of summary.results) {
+          const detail = r.note ? ` (${r.note})` : ''
+          process.stdout.write(
+            `${r.source.padEnd(14)} ${r.status.padEnd(8)} +${r.newRows} new / ${r.processed} seen${detail}\n`,
+          )
+        }
+        const failed = summary.results.some((r) => r.status === 'error')
+        // Silent sources fail the run too, so jobrun/jobs-grade (and through it
+        // the dev-host heartbeat) sees a moved or dead store.
+        const only = flag(rest, '--source')
+        // The summary line is written even when Postgres is gone by now: that is a failed run, not a lost one.
+        let stale: Awaited<ReturnType<typeof staleSources>> = []
+        let staleError = false
+        try {
+          stale = await staleSources(
+            sql,
+            only
+              ? collectors.filter((c) => c.source === only)
+              : [...collectors, ...iuPortalFreshnessAll],
+          )
+        } catch (err) {
+          staleError = true
+          process.stderr.write(
+            `staleness check failed: ${err instanceof Error ? err.message : String(err)}\n`,
+          )
+        }
+        if (stale.length > 0) process.stderr.write(`${formatStale(stale)}\n`)
+        const creditLine = formatCreditLine(summary.credit)
+        const repairLine = formatRepairLine(summary.repair)
         process.stdout.write(
-          `${r.source.padEnd(14)} ${r.status.padEnd(8)} +${r.newRows} new / ${r.processed} seen${detail}\n`,
+          `\ndb: postgres usage schema\n${creditLine ? `${creditLine}\n` : ''}${repairLine ? `${repairLine}\n` : ''}${formatRunSummary(summary)}\n`,
         )
-      }
-      const failed = summary.results.some((r) => r.status === 'error')
-      // Silent sources fail the run too, so jobrun/jobs-grade (and through it
-      // the dev-host heartbeat) sees a moved or dead store.
-      const only = flag(rest, '--source')
-      // The summary line is written even when Postgres is gone by now: that is a failed run, not a lost one.
-      let stale: Awaited<ReturnType<typeof staleSources>> = []
-      let staleError = false
-      try {
-        stale = await staleSources(
-          sql,
-          only
-            ? collectors.filter((c) => c.source === only)
-            : [...collectors, ...iuPortalFreshnessAll],
-        )
-      } catch (err) {
-        staleError = true
-        process.stderr.write(
-          `staleness check failed: ${err instanceof Error ? err.message : String(err)}\n`,
-        )
-      }
-      if (stale.length > 0) process.stderr.write(`${formatStale(stale)}\n`)
-      const creditLine = formatCreditLine(summary.credit)
-      const repairLine = formatRepairLine(summary.repair)
-      process.stdout.write(
-        `\ndb: postgres usage schema\n${creditLine ? `${creditLine}\n` : ''}${repairLine ? `${repairLine}\n` : ''}${formatRunSummary(summary)}\n`,
-      )
-      const unpricedLine = formatUnpricedLine(summary.unpriced)
-      if (unpricedLine) process.stdout.write(`${unpricedLine}\n`)
-      return failed || staleError || stale.length > 0 ? 1 : 0
+        const unpricedLine = formatUnpricedLine(summary.unpriced)
+        if (unpricedLine) process.stdout.write(`${unpricedLine}\n`)
+        return failed || staleError || stale.length > 0 ? 1 : 0
+      })
     }
 
     if (cmd === 'quota-sample') {
@@ -432,14 +436,16 @@ async function main(): Promise<number> {
         process.stderr.write(`--format must be md or json, got "${format}"\n`)
         return 2
       }
-      const report = await weeklyReport(sql, { week: weekRaw, top, changes: loadChanges() })
-      const outDir = flag(rest, '--out')
-      if (outDir !== undefined)
-        for (const path of writeWeekly(outDir, report)) process.stderr.write(`${path}\n`)
-      process.stdout.write(
-        format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : formatWeekly(report),
-      )
-      return 0
+      return await runJob('report-weekly', async () => {
+        const report = await weeklyReport(sql, { week: weekRaw, top, changes: loadChanges() })
+        const outDir = flag(rest, '--out')
+        if (outDir !== undefined)
+          for (const path of writeWeekly(outDir, report)) process.stderr.write(`${path}\n`)
+        process.stdout.write(
+          format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : formatWeekly(report),
+        )
+        return 0
+      })
     }
 
     if (cmd === 'sources') {
@@ -476,7 +482,15 @@ function fatal(err: unknown): number {
   return 1
 }
 
+// The exits flush the telemetry first: process.exit would drop the SDK's buffer. stopTelemetry is bounded and never rejects.
 main().then(
-  (code) => process.exit(code),
-  (err) => process.exit(fatal(err)),
+  async (code) => {
+    await stopTelemetry()
+    process.exit(code)
+  },
+  async (err) => {
+    const code = fatal(err)
+    await stopTelemetry()
+    process.exit(code)
+  },
 )

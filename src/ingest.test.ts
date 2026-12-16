@@ -1,5 +1,7 @@
 import type { SQL } from 'bun'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { SpanStatusCode } from 'basalt-server/telemetry'
+import { recordingTelemetry } from 'basalt-server/test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +14,7 @@ import { resetAgentGatewayWindowsCacheForTest, resetSessionBaseUrlsCacheForTest 
 import { migratedDb } from './pg/fixture.ts'
 import { describePg } from './pg/testing.ts'
 import type { SyncResult } from './remote.ts'
+import { runJob } from './telemetry.ts'
 import type { Collector, SessionEvent, UsageRecord } from './types.ts'
 
 process.env.USAGE_MACHINE = 'Test Machine (Override)'
@@ -162,6 +165,59 @@ describePg('runIngest (Postgres)', () => {
 
     const problems = await passHealth(sql)
     expect(problems.map((p) => [p.source, p.kind])).toEqual([['repair', 'error']])
+  })
+
+  test('a run is one usage.ingest root with a usage.collector span per source, counts and an error status', async () => {
+    const boom: Collector = {
+      source: 'boom',
+      staleAfterHours: null,
+      available: () => true,
+      async collect() {
+        throw new Error('store moved')
+      },
+    }
+    const telemetry = recordingTelemetry()
+    try {
+      await runJob('ingest', async () => {
+        await runIngest(sql, {
+          collectors: [fake('fake-a', [rec('a1'), rec('a2')], 'c'), boom],
+          repair: true,
+          windowShare: true,
+        })
+        return 0
+      })
+      const points = await telemetry.metrics()
+      telemetry.stop()
+
+      const root = telemetry.spans.find((s) => s.name === 'usage.ingest')
+      expect(root?.parentSpanId).toBeUndefined()
+      const collectors = telemetry.spans.filter((s) => s.name === 'usage.collector')
+      expect(collectors.map((s) => s.parentSpanId)).toEqual([root?.spanId, root?.spanId])
+      const bySource = Object.fromEntries(collectors.map((s) => [s.attributes['usage.source'], s]))
+      expect(bySource['fake-a']?.attributes).toMatchObject({
+        'usage.records.new': 2,
+        'usage.records.seen': 2,
+        'usage.status': 'ok',
+      })
+      expect(bySource['boom']?.status.code).toBe(SpanStatusCode.ERROR)
+      expect(bySource['boom']?.attributes).toMatchObject({
+        'error.type': 'Error',
+        'usage.status': 'error',
+      })
+      expect(bySource['boom']?.events).toEqual([])
+
+      const passes = telemetry.spans.filter((s) => s.name === 'usage.pass')
+      expect(passes.map((s) => s.attributes['usage.pass.name'])).toEqual(['repair', 'window-share'])
+      expect(passes.every((s) => s.parentSpanId === root?.spanId)).toBe(true)
+
+      const runs = points.filter((p) => p.name === 'basalt.job.runs')
+      expect(runs.map((p) => [p.attributes, p.value])).toEqual([
+        [{ job: 'ingest', outcome: 'ok' }, 1],
+      ])
+      expect(points.filter((p) => p.name === 'basalt.job.duration')).toHaveLength(1)
+    } finally {
+      telemetry.stop()
+    }
   })
 
   test('syncs the mirror once per pass, and again on the next pass', async () => {

@@ -101,7 +101,13 @@ reloads the ingest agent, and `prices-sync` resolves the Postgres password itsel
 - Health URL: none — this is a batch LaunchAgent, not a server.
 - Kuma monitor: none dedicated; liveness is the `jobs` grade (`jobs-grade --table`),
   relayed by `make doctor` and the `MacMini Dev Host - Push` heartbeat (WARN-only).
-- OTel `service.name`: none — the repo emits no OTel.
+- OTel `service.name`: `usage-tracker` (namespace `usage-tracker`), exported by `ingest` and `report weekly` only through `basalt-server/telemetry`
+  (`src/telemetry.ts`); `quota-sample` (1,440 processes a day) and every other command export nothing. Spans: root `usage.ingest` /
+  `usage.report`, children `usage.collector` (`usage.source`, `usage.records.new`, `usage.records.seen`, `usage.status`) and
+  `usage.pass` (`usage.pass.name`: quota, picks, portal, credit, repair, window-share; `usage.status`); a failure sets `error.type` and
+  the error status, never an exception event (an error text may hold a secret and stays in the log). Metrics `basalt.job.runs`
+  (`job` = ingest | report-weekly, `outcome`) and `basalt.job.duration`. The endpoint is `OTEL_EXPORTER_OTLP_ENDPOINT` (the host agent's
+  loopback receiver) and `APP_ENV=prod`, both set in the two plists; unset, nothing starts. The exits flush (`stopTelemetry`, bounded 1.5 s).
 - `make verify` exits non-zero unless `launchctl print` sees
   `com.jkrumm.usage-tracker`, `~/Library/Logs/usage-tracker.log` is younger
   than 1800s, and `health` finds no stale source (`max(ts)` per source, plus the IU portal's
