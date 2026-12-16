@@ -62,7 +62,7 @@ COMMANDS
     --days <N>           Trailing window in days (default 35; never shorter than the previous cycle)
   stats                  Aggregated token + cost report (successful requests only)
     --by <dim>           Group by: source (default) | model | billing | day | machine | lane | account | iu_key | repo | tool | role | subagent_type | effort
-    --since <N>          Only the last N days
+    --since <N>          Only the last N days (a positive whole number)
   window                 Share of the Max accounts' 5h / 7d windows (points of the window), by session, lane, role, ...
     --by <dim>           session (default) | lane | role | subagent_type | issue | repo | account | model (family)
     --fit                Fitted weight per model family instead of shares: points of the window per weighted million tokens,
@@ -86,7 +86,7 @@ COMMANDS
     --dry-run            Run it inside a rolled-back transaction and print the counts and the records and cost per repo before and after
     --full               Every row, not just the last 3 days
   billing-audit          Per-session claude-code billing check vs. the live hook log
-    --since <N>          Only the last N days (default 3, matches log retention)
+    --since <N>          Only the last N days, a positive whole number (default 3, matches log retention)
     --session <id>       Only this session
   pg-migrate             Apply migrations/pg/*.sql to the usage schema (USAGE_PG_URL)
   prices-sync            Daily: write usage.prices rows for aliased models whose catalog price changed
@@ -129,6 +129,65 @@ function flag(args: string[], name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined
 }
 
+/** A usage error: printed on one line, exit 2, nothing connected. */
+class UsageError extends Error {}
+
+/** Each named flag that is present must carry a value: not the end of the line, not the next flag. */
+function needValue(args: string[], names: string[]): void {
+  const missing = names.filter((name) => {
+    const i = args.indexOf(name)
+    if (i < 0) return false
+    const next = args[i + 1]
+    return next === undefined || next.startsWith('--')
+  })
+  if (missing.length > 0) throw new UsageError(`${missing.join(', ')} needs a value`)
+}
+
+/** A positive whole number from a flag; undefined when the flag is absent. */
+function positive(args: string[], name: string): number | undefined {
+  if (!args.includes(name)) return undefined
+  needValue(args, [name])
+  const raw = flag(args, name) ?? ''
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0)
+    throw new UsageError(`${name} must be a positive whole number, got "${raw}"`)
+  return n
+}
+
+// The value flags of each command. A flag without a value must not fall back to its default
+// (--account alone would report every account), so it is refused here, before anything connects.
+const VALUE_FLAGS: Record<string, string[]> = {
+  ingest: ['--source'],
+  quota: ['--days'],
+  credit: ['--days'],
+  reprice: ['--model'],
+  budget: ['--key', '--explain'],
+  'iu-portal': ['--key'],
+  stats: ['--by', '--since'],
+  'billing-audit': ['--since', '--session'],
+  window: ['--by', '--days', '--top', '--account', '--format'],
+  report: ['--week', '--top', '--format', '--out'],
+}
+
+/** Refuses a bad flag before the database is opened; the branches read the same values again. */
+function checkUsage(cmd: string, rest: string[]): void {
+  needValue(rest, VALUE_FLAGS[cmd] ?? [])
+  if (cmd === 'stats' || cmd === 'billing-audit') positive(rest, '--since')
+  if (cmd === 'ingest') {
+    const only = flag(rest, '--source')
+    const names = collectors.map((c) => c.source)
+    if (only !== undefined && !names.includes(only))
+      throw new UsageError(`--source must be one of: ${names.join(' | ')}, got "${only}"`)
+  }
+  if (cmd === 'budget' || cmd === 'iu-portal') {
+    const key = flag(rest, '--key')
+    if (key !== undefined && !iuKeyDef(key))
+      throw new UsageError(
+        `--key must be one of: ${IU_KEYS.map((k) => k.id).join(', ')}, got "${key}"`,
+      )
+  }
+}
+
 async function main(): Promise<number> {
   const [, , cmdArg, ...rest] = process.argv
   const cmd = cmdArg ?? 'ingest'
@@ -146,6 +205,7 @@ async function main(): Promise<number> {
     return 2
   }
 
+  checkUsage(cmd, rest)
   const sql = connect({ max: poolSizeFor(cmd) })
   try {
     if (cmd === 'ingest') {
@@ -264,8 +324,6 @@ async function main(): Promise<number> {
     if (cmd === 'budget') {
       const explain = flag(rest, '--explain')
       const keyFlag = flag(rest, '--key')
-      if (keyFlag !== undefined && !iuKeyDef(keyFlag))
-        throw new Error(`--key must be one of: ${IU_KEYS.map((k) => k.id).join(', ')}`)
       if (explain) {
         process.stdout.write(
           `${formatExplain(await buildExplain(sql, explain, Date.now(), keyFlag ?? DEFAULT_IU_KEY), explain)}\n`,
@@ -283,8 +341,6 @@ async function main(): Promise<number> {
     if (cmd === 'iu-portal') {
       const keyFlag = flag(rest, '--key')
       const def = keyFlag === undefined ? undefined : iuKeyDef(keyFlag)
-      if (keyFlag !== undefined && !def)
-        throw new Error(`--key must be one of: ${IU_KEYS.map((k) => k.id).join(', ')}`)
       const cells = await collectPortal(sql, { force: true, keys: def ? [def] : undefined })
       process.stdout.write(`iu-portal: ${cells} daily cells stored\n`)
       return cells > 0 ? 0 : 1
@@ -297,21 +353,12 @@ async function main(): Promise<number> {
         process.stderr.write(`--by must be one of: ${GROUP_BY_DIMS.join(' | ')}, got "${byRaw}"\n`)
         return 2
       }
-      const sinceRaw = flag(rest, '--since')
-      const rows = await stats(sql, { by, sinceDays: sinceRaw ? Number(sinceRaw) : undefined })
+      const rows = await stats(sql, { by, sinceDays: positive(rest, '--since') })
       process.stdout.write(`${formatStats(rows, by)}\n`)
       return 0
     }
 
     if (cmd === 'window') {
-      // A flag without a value must not fall back to its default: `--account` alone would silently report every account.
-      const missing = ['--by', '--days', '--top', '--account', '--format'].filter(
-        (f) => rest.includes(f) && (flag(rest, f) === undefined || flag(rest, f)?.startsWith('--')),
-      )
-      if (missing.length > 0) {
-        process.stderr.write(`${missing.join(', ')} needs a value\n`)
-        return 2
-      }
       const by = (flag(rest, '--by') ?? 'session') as WindowBy
       if (!WINDOW_BY_DIMS.includes(by)) {
         process.stderr.write(`--by must be one of: ${WINDOW_BY_DIMS.join(' | ')}, got "${by}"\n`)
@@ -360,13 +407,6 @@ async function main(): Promise<number> {
         process.stderr.write(`report needs a subcommand: weekly, got "${rest[0] ?? ''}"\n`)
         return 2
       }
-      const missing = ['--week', '--top', '--format', '--out'].filter(
-        (f) => rest.includes(f) && (flag(rest, f) === undefined || flag(rest, f)?.startsWith('--')),
-      )
-      if (missing.length > 0) {
-        process.stderr.write(`${missing.join(', ')} needs a value\n`)
-        return 2
-      }
       const weekRaw = flag(rest, '--week')
       try {
         if (weekRaw !== undefined) parseIsoWeek(weekRaw)
@@ -407,9 +447,8 @@ async function main(): Promise<number> {
     }
 
     // billing-audit
-    const sinceRaw = flag(rest, '--since')
     const rows = await sessionBillingAudit(sql, {
-      sinceDays: sinceRaw ? Number(sinceRaw) : 3,
+      sinceDays: positive(rest, '--since') ?? 3,
       sessionId: flag(rest, '--session'),
     })
     process.stdout.write(`${formatBillingAudit(rows)}\n`)
@@ -419,9 +458,18 @@ async function main(): Promise<number> {
   }
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((err) => {
-    process.stderr.write(`fatal: ${err instanceof Error ? err.stack : String(err)}\n`)
-    process.exit(1)
-  })
+function fatal(err: unknown): number {
+  if (err instanceof UsageError) {
+    process.stderr.write(`${err.message}\n`)
+    return 2
+  }
+  const message = err instanceof Error ? err.message : String(err)
+  const detail = process.env.DEBUG && err instanceof Error ? (err.stack ?? message) : message
+  process.stderr.write(`fatal: ${detail}\n`)
+  return 1
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err) => process.exit(fatal(err)),
+)

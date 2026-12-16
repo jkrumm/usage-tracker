@@ -1,0 +1,58 @@
+import { describe, expect, test } from 'bun:test'
+
+// Runs the CLI against a dead database: a usage error must be refused before anything connects.
+function cli(args: string[], debug = false) {
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    USAGE_PG_URL: 'postgres://nobody@127.0.0.1:1/none',
+  }
+  delete env.DEBUG
+  if (debug) env.DEBUG = '1'
+  return Bun.spawnSync(['bun', 'run', 'src/cli.ts', ...args], {
+    env,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+}
+
+describe('a usage error exits 2 in one line, before connecting', () => {
+  const cases: [string[], string][] = [
+    [['stats', '--since', '7d'], '--since'],
+    [['stats', '--since'], '--since needs a value'],
+    [['stats', '--since', '0'], '--since'],
+    [['billing-audit', '--since', 'x'], '--since'],
+    [['budget', '--key', 'nope'], '--key'],
+    [['iu-portal', '--key', 'nope'], '--key'],
+    [['ingest', '--source', 'nope'], '--source'],
+  ]
+  for (const [args, names] of cases) {
+    test(args.join(' '), () => {
+      const p = cli(args)
+      const stderr = p.stderr.toString()
+      expect(p.exitCode).toBe(2)
+      expect(stderr.trim().split('\n')).toHaveLength(1)
+      expect(stderr).toContain(names)
+      expect(p.stdout.toString()).toBe('')
+    })
+  }
+
+  test('a valid --since is not refused', () => {
+    expect(cli(['stats', '--since', '7']).exitCode).not.toBe(2)
+  })
+})
+
+describe('an unexpected failure is one fatal line', () => {
+  test('no stack without DEBUG', () => {
+    const p = cli(['stats'])
+    const lines = p.stderr.toString().trim().split('\n')
+    expect(p.exitCode).toBe(1)
+    expect(lines[0]?.startsWith('fatal: ')).toBe(true)
+    expect(lines.some((line) => /^\s+at /.test(line))).toBe(false)
+  })
+
+  test('DEBUG keeps the fatal line', () => {
+    const p = cli(['stats'], true)
+    expect(p.exitCode).toBe(1)
+    expect(p.stderr.toString().startsWith('fatal: ')).toBe(true)
+  })
+})
