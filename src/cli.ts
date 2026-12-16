@@ -19,10 +19,12 @@ import {
   unpricedMaxModels,
   formatAttributionHealth,
   formatBillingAudit,
+  formatPassHealth,
   formatSources,
   formatStale,
   formatStats,
   GROUP_BY_DIMS,
+  passHealth,
   sessionBillingAudit,
   sourceStatus,
   staleSources,
@@ -80,7 +82,9 @@ COMMANDS
   sources                Per-collector status: rows, error rate, last run, last note
   health                 Exit 1 when a source's newest row is older than its expected cadence (ingest also exits 1 then),
                          when a repo of the last 7 days is unknown, when over 10% of its tokens have no repo,
-                         or when a model has over 100 unpriced Max records in the last 7 days;
+                         or when a model has over 100 unpriced Max records in the last 7 days,
+                         or when the credit, repair, window-share or account-picks pass of ingest ended in error
+                         (credit, repair and window-share also when they have not run for 3 hours);
                          also prints pace: spend warnings, which never change the exit code
   repair                 Recompute repo / workspace / model / issue_id from project_raw, model_raw and the transcripts; mark cutover duplicates
     --dry-run            Run it inside a rolled-back transaction and print the counts and the records and cost per repo before and after
@@ -271,9 +275,12 @@ async function main(): Promise<number> {
       const unpriced = await unpricedMaxModels(sql)
       if (unpriced.length > 0) process.stderr.write(`${formatUnpricedMax(unpriced)}\n`)
       else process.stdout.write('health: every Max model is priced\n')
+      const passes = await passHealth(sql)
+      if (passes.length > 0) process.stderr.write(`${formatPassHealth(passes)}\n`)
+      else process.stdout.write('health: every pass ran and is ok\n')
       for (const warning of await paceWarnings(sql, { now: Date.now() }))
         process.stderr.write(`${warning}\n`)
-      return stale.length > 0 || !attribution.ok || unpriced.length > 0 ? 1 : 0
+      return stale.length > 0 || !attribution.ok || unpriced.length > 0 || passes.length > 0 ? 1 : 0
     }
 
     if (cmd === 'repair') {

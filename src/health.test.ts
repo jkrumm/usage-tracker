@@ -6,7 +6,9 @@ import { describePg } from './pg/testing.ts'
 import {
   attributionHealth,
   formatAttributionHealth,
+  formatPassHealth,
   formatUnpricedMax,
+  passHealth,
   REPO_NULL_SHARE_LIMIT,
   staleSources,
   unpricedMaxModels,
@@ -205,6 +207,61 @@ describePg('unpricedMaxModels (Postgres)', () => {
     await records('<synthetic>', 150)
     expect(await unpricedMaxModels(sql, { now: NOW })).toEqual([])
     expect(await unpricedMaxModels(sql, { now: NOW, limit: 99 })).toHaveLength(1)
+  })
+})
+
+describePg('passHealth (Postgres)', () => {
+  const PASS_NOW = new Date('2026-12-16T12:00:00Z')
+  const put = (source: string, status: 'ok' | 'error', runAt: string, note: string | null = null) =>
+    sql`
+      INSERT INTO usage.collector_state (source, last_run_at, last_status, last_note)
+      VALUES (${source}, ${runAt}::timestamptz, ${status}, ${note})`
+
+  test('an errored pass is a problem and its line names the pass, the time and the note', async () => {
+    await put('repair', 'error', '2026-12-16T10:00:00Z', 'connection refused')
+    const problems = await passHealth(sql, PASS_NOW)
+    expect(problems).toEqual([
+      {
+        source: 'repair',
+        kind: 'error',
+        lastRunAt: '2026-12-16T10:00:00.000Z',
+        note: 'connection refused',
+      },
+    ])
+    expect(formatPassHealth(problems)).toBe(
+      'pass: repair is in status error since 2026-12-16T10:00:00.000Z: connection refused',
+    )
+  })
+
+  test('a credit row is stopped after 3 hours, fresh before; exactly 3 hours is fresh', async () => {
+    await put('credit', 'ok', '2026-12-16T08:00:00Z')
+    expect((await passHealth(sql, PASS_NOW)).map((p) => [p.source, p.kind])).toEqual([
+      ['credit', 'stopped'],
+    ])
+    await sql`UPDATE usage.collector_state SET last_run_at = '2026-12-16T10:00:00Z'`
+    expect(await passHealth(sql, PASS_NOW)).toEqual([])
+    await sql`UPDATE usage.collector_state SET last_run_at = '2026-12-16T09:00:00Z'`
+    expect(await passHealth(sql, PASS_NOW)).toEqual([])
+  })
+
+  test('window-share ages like credit; an old account-picks row is none, an errored one is a problem', async () => {
+    await put('window-share', 'ok', '2026-12-15T00:00:00Z')
+    await put('account-picks', 'ok', '2026-12-01T00:00:00Z')
+    expect((await passHealth(sql, PASS_NOW)).map((p) => p.source)).toEqual(['window-share'])
+    await put('account-picks', 'error', '2026-12-16T11:00:00Z', 'x').catch(
+      () =>
+        sql`UPDATE usage.collector_state SET last_status = 'error' WHERE source = 'account-picks'`,
+    )
+    expect((await passHealth(sql, PASS_NOW)).map((p) => [p.source, p.kind])).toEqual([
+      ['window-share', 'stopped'],
+      ['account-picks', 'error'],
+    ])
+  })
+
+  test('no rows, and rows of other sources, are no problem', async () => {
+    expect(await passHealth(sql, PASS_NOW)).toEqual([])
+    await put('claude-code', 'error', '2026-12-01T00:00:00Z')
+    expect(await passHealth(sql, PASS_NOW)).toEqual([])
   })
 })
 

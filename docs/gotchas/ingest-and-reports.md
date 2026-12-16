@@ -21,6 +21,11 @@
   by `health.test.ts`). `make health` and `ingest` exit 1 when an available source's newest row (`max(ts)` in
   `usage.records`) is older than that, and `make verify` runs `health`; ingest's exit feeds `jobs-grade` and so the
   dev-host heartbeat. A collector reporting `ok` on a moved store used to hide this.
+- **A failed pass is recorded, and `health` fails on it.** The credit, repair, window-share and account-picks passes store a throw as
+  `error` (note cut to 500 characters, cursor and throttle untouched) in `usage.collector_state` via `recordPassError`; `ingest` still exits 0
+  (above). `passHealth` (`src/report.ts`) makes `health`, and so `make verify`, exit 1 on an `error` row, and for credit, repair and
+  window-share on a last run over 3 h old (Argo's bound); `account-picks` has no age check (it writes nothing without a picks file).
+  The next successful run overwrites the `error` row.
 - **agent-gateway and audio-gateway collectors are retired (2026-10-29, Wave 11).** The gateways stopped; agent-workflows
   posts its own rows (`source='agent-workflows'`), so no collector reads them. Removed: `agent-gateway-opencode`,
   `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.

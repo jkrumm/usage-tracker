@@ -25,6 +25,27 @@ const REPAIR_SOURCE = 'repair'
 const REPAIR_EVERY_MS = 3_600_000
 /** State-only key in usage.collector_state: the last refresh of the stored window share and its outcome. */
 const WINDOW_SHARE_SOURCE = 'window-share'
+/** State-only key in usage.collector_state: the account-picks byte offset (cursor) and the last outcome of that pass. */
+const ACCOUNT_PICKS_SOURCE = 'account-picks'
+
+const PASS_ERROR_NOTE_MAX = 500
+
+/**
+ * A throwing pass is logged and stored as `error` in usage.collector_state, so `health` can fail on it. No cursor is
+ * passed: the stored one (and with it the hourly throttle) stays as it was. Never throws: Postgres may be the failure.
+ */
+async function recordPassError(sql: SQL, source: string, err: unknown): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err)
+  log.error(`${source}: ${message}`)
+  await saveState(sql, source, {
+    status: 'error',
+    note: message.slice(0, PASS_ERROR_NOTE_MAX),
+  }).catch((saveErr) =>
+    log.error(
+      `${source}: could not record the error: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`,
+    ),
+  )
+}
 
 export interface SourceResult {
   source: string
@@ -114,7 +135,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
     try {
       picks = await collectPicks(sql, { full: opts.full })
     } catch (err) {
-      log.error(`account-picks: ${err instanceof Error ? err.message : String(err)}`)
+      await recordPassError(sql, ACCOUNT_PICKS_SOURCE, err)
     }
   }
 
@@ -150,7 +171,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
         })
       }
     } catch (err) {
-      log.error(`credit: ${err instanceof Error ? err.message : String(err)}`)
+      await recordPassError(sql, CREDIT_SOURCE, err)
     }
   }
 
@@ -175,7 +196,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
         })
       }
     } catch (err) {
-      log.error(`repair: ${err instanceof Error ? err.message : String(err)}`)
+      await recordPassError(sql, REPAIR_SOURCE, err)
     }
   }
 
@@ -186,9 +207,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
       const { rows } = await refreshWindowShare(sql)
       await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'ok', note: `rows=${rows}` })
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      log.error(`window-share: ${message}`)
-      await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'error', note: message }).catch(() => {})
+      await recordPassError(sql, WINDOW_SHARE_SOURCE, err)
     }
   }
 

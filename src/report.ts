@@ -444,6 +444,57 @@ export function formatStale(stale: StaleSource[]): string {
     .join('\n')
 }
 
+/** Passes of `ingest` that keep no records rows: their only trace is a usage.collector_state row. */
+const PASS_KEYS = ['credit', 'repair', 'window-share', 'account-picks'] as const
+/** The same bound as Argo's usage-collectors source, so the two never disagree. */
+export const PASS_STALE_HOURS = 3
+/** Passes that run on every tick or hourly; `account-picks` writes nothing when the picks file is absent, so it has no age bound. */
+const PASS_AGE_CHECKED = new Set<string>(['credit', 'repair', 'window-share'])
+
+export interface PassProblem {
+  source: string
+  kind: 'error' | 'stopped'
+  lastRunAt: string
+  note: string | null
+}
+
+/**
+ * A pass of `ingest` (credit, repair, window-share, account-picks) whose last outcome is `error`, or, for the first
+ * three, whose last run is over 3 h old (`PASS_STALE_HOURS`). A missing row is no problem (a new host). `ingest` exits 0 when a
+ * pass fails, so this is the only place a failed pass shows outside the log.
+ */
+export async function passHealth(sql: SQL, now = new Date()): Promise<PassProblem[]> {
+  const rows = await sql`
+    SELECT source, last_status, last_note, last_run_at
+    FROM usage.collector_state
+    WHERE source = ANY(${PASS_KEYS as unknown as string[]})`
+  const problems: PassProblem[] = []
+  for (const key of PASS_KEYS) {
+    const row = rows.find((r: Record<string, unknown>) => r.source === key)
+    if (!row) continue
+    const lastRunAt = new Date(row.last_run_at as string | Date)
+    const note = (row.last_note as string | null) ?? null
+    if (row.last_status === 'error') {
+      problems.push({ source: key, kind: 'error', lastRunAt: lastRunAt.toISOString(), note })
+      continue
+    }
+    const ageHours = (now.getTime() - lastRunAt.getTime()) / 3_600_000
+    if (PASS_AGE_CHECKED.has(key) && !(ageHours <= PASS_STALE_HOURS))
+      problems.push({ source: key, kind: 'stopped', lastRunAt: lastRunAt.toISOString(), note })
+  }
+  return problems
+}
+
+export function formatPassHealth(problems: PassProblem[]): string {
+  return problems
+    .map((p) =>
+      p.kind === 'error'
+        ? `pass: ${p.source} is in status error since ${p.lastRunAt}${p.note ? `: ${p.note}` : ''}`
+        : `pass: ${p.source} has not run since ${p.lastRunAt} (limit ${PASS_STALE_HOURS}h)`,
+    )
+    .join('\n')
+}
+
 /** Groups whose prompts are unique per call, so no cache can help them; each entry names why. Empty until a group needs one. */
 export const ZERO_CACHE_ALLOW: Array<{ workflow: string; model: string; reason: string }> = []
 

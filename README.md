@@ -89,7 +89,7 @@ make stats              # cost + tokens by source
 make stats BY=model     # by model      (also: billing, day, machine, lane, account, iu_key, repo, tool, role, subagent_type, effort)
 make stats BY=day SINCE=7
 make sources            # per-collector status, error rate, last run, last note
-make health             # exit 1 when a source's newest row is older than its cadence
+make health             # exit 1 when a source's newest row is older than its cadence, or an ingest pass (credit, repair, window-share, account-picks) failed
 make quota              # Claude account 5h/7d quota series + picker decisions
 make billing-audit      # per-session claude-code billing vs. the live hook log
 make budget             # IU cap per key (rolling 30 days): portal vs tracked  (KEY=<id>, MODEL=<name> for day-by-day)

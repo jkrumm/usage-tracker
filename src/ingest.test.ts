@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { astraCollector } from './collectors/astra.ts'
 import { claudeCodeCollector } from './collectors/claude-code.ts'
 import { codexCollector } from './collectors/codex.ts'
+import { passHealth } from './report.ts'
 import { backfillEvents, formatRunSummary, formatUnpricedLine, runIngest } from './ingest.ts'
 import { resetAgentGatewayWindowsCacheForTest, resetSessionBaseUrlsCacheForTest } from './models.ts'
 import { migratedDb } from './pg/fixture.ts'
@@ -130,6 +131,35 @@ describePg('runIngest (Postgres)', () => {
 
     await sql`UPDATE usage.collector_state SET cursor = ${new Date(Date.now() - 3_700_000).toISOString()} WHERE source = 'repair'`
     expect((await run({ repair })).repair).toMatchObject({ repo: 0 })
+  })
+
+  test('a throwing repair pass is stored as error without touching the cursor, ingest still returns, and passHealth reports it', async () => {
+    const run = (extra = {}) =>
+      runIngest(sql, {
+        collectors: [fake('gateway', [rec('r1')], null)],
+        accounts: false,
+        portal: false,
+        ...extra,
+      })
+    const ok = { full: true, known: new Set<string>(), evidence: { roots: [], gitRepos: [] } }
+    await run({ repair: ok })
+    const before = await state('repair')
+    expect(before.last_status).toBe('ok')
+
+    // Make the next repair throw: a `now` without getTime fails inside the pass before it touches the database.
+    await sql`UPDATE usage.collector_state SET cursor = ${new Date(Date.now() - 3_700_000).toISOString()} WHERE source = 'repair'`
+    const stored = (await state('repair')).cursor
+    const summary = await run({ repair: { ...ok, full: false, now: {} as Date } })
+    expect(summary.repair).toBeNull()
+    expect(summary.results.map((r) => r.status)).toEqual(['ok'])
+
+    const after = await state('repair')
+    expect(after.last_status).toBe('error')
+    expect(after.last_note).toBeTruthy()
+    expect(after.cursor).toBe(stored)
+
+    const problems = await passHealth(sql)
+    expect(problems.map((p) => [p.source, p.kind])).toEqual([['repair', 'error']])
   })
 
   test('syncs the mirror once per pass, and again on the next pass', async () => {
