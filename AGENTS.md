@@ -79,7 +79,7 @@ The Postgres suites use the admin role (the OS user, superuser) on the shared mi
 scratch databases; nothing else needs it. Scratch names are strictly `usage_test_<12 hex>` and `src/pg/testing.ts`
 (`assertScratchName`) refuses to create or drop any other name. `ARGS` (`make test ARGS=src/prices`) reaches the shell as an
 environment variable, never spliced into the command text. The suite runs with `bun test --parallel=4` (about 7 s instead of 14 s, which is the
-slot time a lead pays per check); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
+slot time a lead pays per check). With `FACTORY_JUNIT_DIR` set, `make test` also writes `usage-tracker.xml` there (JUnit); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
 
 ## Deploy
 
