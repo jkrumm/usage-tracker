@@ -220,6 +220,33 @@ describe('email-gateway collector', () => {
     })
   })
 
+  test('a restarting ClickStack container is unreachable; other docker and query failures stay plain errors', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'usage-tracker-ssh-'))
+    const bin = join(dir, 'ssh')
+    process.env.EMAIL_GATEWAY_SSH = bin
+    try {
+      for (const [stderr, code, unreachable] of [
+        ['Error response from daemon: container fe0c494ec18f is not running', 1, true],
+        ['Error response from daemon: No such container: clickstack', 1, true],
+        [
+          'Code: 210. DB::NetException: Cannot connect to localhost on port 9000 or on the secure port 9440',
+          210,
+          true,
+        ],
+        ['Code: 62. DB::Exception: Syntax error', 62, false],
+        ['Error response from daemon: permission denied', 1, false],
+      ] as const) {
+        writeFileSync(bin, `#!/bin/sh\necho "${stderr}" >&2; exit ${code}\n`)
+        chmodSync(bin, 0o755)
+        const err = await sshQuery(0).catch((e: unknown) => e)
+        expect(err instanceof VpsUnreachableError).toBe(unreachable)
+      }
+    } finally {
+      delete process.env.EMAIL_GATEWAY_SSH
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   describe('transport', () => {
     const withSsh = async (script: string, run: () => Promise<void>) => {
       const dir = mkdtempSync(join(tmpdir(), 'usage-tracker-ssh-'))

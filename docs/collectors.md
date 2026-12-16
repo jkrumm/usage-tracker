@@ -277,8 +277,9 @@ SQL on stdin, `BatchMode` and a 90 s hang guard. Nothing changes in email-gatewa
 The query is injectable (`EmailGatewayQuery`, like athena's); `EMAIL_GATEWAY_SSH` / `EMAIL_GATEWAY_SSH_HOST` override the
 binary and host (tests use a fake `ssh`).
 
-The VPS being unreachable (ssh exit 255 with a connect-level failure: timeout, no route, refused) is a skipped run, not an
-error: the cursor keeps its watermark and gains `downSince`, the note says `vps unreachable since …`, `ingest` exits 0. The
+The VPS being unreachable (ssh exit 255 with a connect-level failure: timeout, no route, refused) or its ClickStack container
+being recreated or booting (docker "container … is not running" / "No such container", exit 1; clickhouse-client connection
+refused, exit 210) is a skipped run, not an error: the cursor keeps its watermark and gains `downSince`, the note says `vps unreachable since …`, `ingest` exits 0. The
 read is idempotent, so a missed poll costs nothing. After 6 h (`UNREACHABLE_LIMIT_MS`) of continuous failure it throws again
 and the run fails, because this source has no row-age check. Auth, host-key and name-resolution failures never take that path.
 

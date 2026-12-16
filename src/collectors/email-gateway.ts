@@ -30,7 +30,14 @@ export const UNREACHABLE_LIMIT_MS = 6 * 3_600_000
 const CONNECT_FAILURE =
   /connect to host .* port \d+: (Operation timed out|Connection timed out|No route to host|Network is unreachable|Connection refused)|Connection (timed out|reset by peer|closed by remote host)/i
 
-/** ssh could not reach the VPS (transport), as opposed to a query that ran and failed. */
+// The ClickStack container is being recreated or is still starting (a VPS redeploy, a restart): docker exec exits 1 with
+// "is not running" / "No such container", or clickhouse-client exits 210 with connection refused while the server boots.
+// The same blip as a dropped hop, so the same grace; any other query failure stays loud.
+const SERVICE_RESTARTING =
+  /Error response from daemon: (container \S+ is not running|No such container)|Error response from daemon: Container \S+ is restarting|NetException: Cannot connect to localhost on port 9000/i
+
+/** The VPS or its ClickStack could not be reached (transport or a restarting container), as opposed to a query that ran and failed. */
+
 export class VpsUnreachableError extends Error {}
 
 /** One `llm.*` span as selected by SQL. Numbers may arrive as JSON strings (ClickHouse quotes 64-bit ints). */
@@ -89,9 +96,10 @@ export const sshQuery: EmailGatewayQuery = async (sinceMs) => {
   ])
   if (code !== 0) {
     const message = `ssh ${sshHost()} exited ${code}: ${err.trim().split('\n').at(-1) ?? ''}`
-    throw code === 255 && CONNECT_FAILURE.test(err)
-      ? new VpsUnreachableError(message)
-      : new Error(message)
+    const transient =
+      (code === 255 && CONNECT_FAILURE.test(err)) ||
+      ((code === 1 || code === 210) && SERVICE_RESTARTING.test(err))
+    throw transient ? new VpsUnreachableError(message) : new Error(message)
   }
   return parseSpans(out)
 }
