@@ -37,9 +37,8 @@ cat > "$TMP" <<PLIST
     <string>${LABEL}</string>
 
     <!-- Under jobrun (state in ~/.local/state/jobs, graded by jobs-grade): --every 60 is the cadence the grade
-         expects. --timeout 45 is the run deadline: under host load a cold start plus the waits (the secrets-run read,
-         Postgres connect up to 15 s, claude-account up to 5 s) overran 30 s. 45 + the 10 s KILL grace stays inside the
-         60 s cadence. -->
+         expects. --timeout 600 is a hang guard, never a time budget: a 1 s run has passed 45 s on a loaded host
+         (dotfiles docs/background-jobs.md §Pattern, Deadline). launchd skips a start while a run is still going. -->
     <key>ProgramArguments</key>
     <array>
         <string>${JOBRUN}</string>
@@ -49,7 +48,7 @@ cat > "$TMP" <<PLIST
         <string>--every</string>
         <string>60</string>
         <string>--timeout</string>
-        <string>45</string>
+        <string>600</string>
         <string>--</string>
         <string>${BUN}</string>
         <string>run</string>
@@ -82,8 +81,8 @@ cat > "$TMP" <<PLIST
         <string>${HOME}</string>
     </dict>
 
-    <key>ProcessType</key>
-    <string>Background</string>
+    <!-- No ProcessType on purpose: Background throttles CPU and I/O, and on a loaded host the 30 ms claude-account
+         read then ran past its timeout several times an hour. -->
 </dict>
 </plist>
 PLIST

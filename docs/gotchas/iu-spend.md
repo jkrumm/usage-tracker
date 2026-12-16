@@ -52,7 +52,7 @@
 - **`usage.quota_samples` / `usage.account_picks`** (dotfiles `docs/claude-accounts.md`), filled on every `ingest` (skipped
   with `--source` or an injected collector set; run summary shows `quota=+N picks=+N`). `quota_samples` PK
   `(account, sampled_at, machine)`: one row per enabled account with at least one known window, from
-  `claude-account usage --json` (cache-only, 5 s timeout, token env scrubbed; missing binary = silent skip,
+  `claude-account usage --json` (cache-only, 60 s hang guard, token env scrubbed; missing binary = silent skip,
   `USAGE_CLAUDE_ACCOUNT_BIN`). `quota_samples` is also filled every 60 s by the LaunchAgent
   `com.jkrumm.usage-tracker-quota` (`quota-sample`, `launchd/install-quota-agent.sh`, installed by `make deploy`; the table
   Argo reads, so its age must not follow the 900 s ingest; exit 1 when the CLI is absent or fails). `sampled_at` is the CLI's

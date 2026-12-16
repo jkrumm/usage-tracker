@@ -9,7 +9,8 @@ import { log } from '../log.ts'
 // only exists on the mini (and the MacBook mirror), so a missing binary is a
 // silent skip.
 
-const TIMEOUT_MS = 5_000
+// A hang guard, not a time budget: on a loaded host this ~30 ms file read has taken over 5 s.
+const TIMEOUT_MS = 60_000
 const SCRUBBED_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
 
 interface AccountUsage {
