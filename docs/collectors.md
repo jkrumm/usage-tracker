@@ -294,8 +294,8 @@ migration 0027 override (`cost_source='override'`); a model no price covers is N
 The cursor is the newest span time seen, JSON `{"newest": ISO}`; each run re-reads one day behind it (upserts are idempotent
 on `source_id`). Every read starts no earlier than `HISTORY_FLOOR_MS` (2026-10-24 10:00Z, `--full` included): Argo's backfilled
 rows (105, ids are Argo's own) end with the calls of 2026-10-24 09:45, which are also spans, and reading them again would
-count those calls twice (it did for two rows, deleted 2026-10-30). A span dated in the future is dropped and cannot move the cursor. An unreachable `ssh vps` or a down ClickHouse throws, so the run records an `error`
-for this collector and carries on; an empty result is zero records with no note. `staleAfterHours` is `null`: the gateway makes a
+count those calls twice (it did for two rows, deleted 2026-10-30). A span dated in the future is dropped and cannot move the cursor. A failed read other than the skipped-poll cases above (a query error, auth, host key, name resolution) throws, so the run
+records an `error` for this collector and carries on; an empty result is zero records with no note. `staleAfterHours` is `null`: the gateway makes a
 few model calls a month, so any row-age limit would fail `health` on a healthy source or be too loose to mean anything. Silence
 is still loud, because a failed read is a collector `error` on every run and `ingest` exits 1 on an error.
 
