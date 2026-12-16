@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SQL } from 'bun'
+import { log } from './log.ts'
 import type { ChangeExposure, ChangeNote, ChangeRecord } from './changes.ts'
 import { zeroCacheGroups, type ZeroCacheGroup } from './report.ts'
 import {
@@ -298,18 +299,33 @@ export function clean(value: unknown, fallback = '(none)'): string {
 
 const num = (v: unknown) => Number(v ?? 0)
 
-async function loadWeek(tx: SQL, from: Date, to: Date): Promise<WeekData> {
+/** One stderr line per phase: the run's duration is otherwise visible only in jobrun's history (docs/gotchas/ingest-and-reports.md). */
+async function timed<T>(label: string, run: () => PromiseLike<T>): Promise<T> {
+  const started = performance.now()
+  try {
+    return await run()
+  } finally {
+    log.info(`weekly: ${label} ${((performance.now() - started) / 1000).toFixed(1)} s`)
+  }
+}
+
+async function loadWeek(tx: SQL, from: Date, to: Date, label: string): Promise<WeekData> {
   const f = from.toISOString()
   const t = to.toISOString()
   // lane_signals is day-grained; weeks start at UTC midnight so [from, to) is whole days.
   const fromDay = f.slice(0, 10)
   const toDay = t.slice(0, 10)
 
-  const readings = await tx`
+  const readings = await timed(
+    `loadWeek ${label} readings`,
+    () => tx`
     SELECT count(*) FILTER (WHERE five_hour_pct IS NOT NULL AND five_hour_resets_at IS NOT NULL)::int AS five,
            count(*) FILTER (WHERE seven_day_pct IS NOT NULL AND seven_day_resets_at IS NOT NULL)::int AS seven
-    FROM usage.quota_samples WHERE sampled_at >= ${f}::timestamptz AND sampled_at < ${t}::timestamptz`
-  const shares = await tx`
+    FROM usage.quota_samples WHERE sampled_at >= ${f}::timestamptz AND sampled_at < ${t}::timestamptz`,
+  )
+  const shares = await timed(
+    `loadWeek ${label} shares`,
+    () => tx`
     WITH sh AS (
       SELECT a.session_id,
              coalesce(sum(a.share_pct) FILTER (WHERE a.win = 'five_hour'), 0)::float8 AS five,
@@ -324,30 +340,46 @@ async function loadWeek(tx: SQL, from: Date, to: Date): Promise<WeekData> {
     SELECT ids.session_id, coalesce(sh.five, 0)::float8 AS five, coalesce(sh.seven, 0)::float8 AS seven, s.source_session_id, s.lane, s.lane_detail->>'role' AS role,
            s.lane_detail->>'subagent_type' AS subagent_type, s.repo, s.issue_id, s.model, s.effort, s.account
     FROM ids LEFT JOIN sh ON sh.session_id IS NOT DISTINCT FROM ids.session_id
-    LEFT JOIN usage.sessions s ON s.id = ids.session_id`
-  const coverage = await tx`
+    LEFT JOIN usage.sessions s ON s.id = ids.session_id`,
+  )
+  const coverage = await timed(
+    `loadWeek ${label} coverage`,
+    () => tx`
     SELECT i.win, coalesce(sum(i.delta_pct), 0)::float8 AS moved,
            coalesce(sum(i.delta_pct) FILTER (WHERE i.records_cost > 0), 0)::float8 AS attributed
     FROM usage.window_intervals i
     WHERE i.to_at >= ${f}::timestamptz AND i.to_at < ${t}::timestamptz
-    GROUP BY i.win`
-  const signals = await tx`
+    GROUP BY i.win`,
+  )
+  const signals = await timed(
+    `loadWeek ${label} signals`,
+    () => tx`
     SELECT lane, coalesce(sum(input_tokens), 0)::float8 AS input, coalesce(sum(cache_read_tokens), 0)::float8 AS cache_read,
            coalesce(sum(cache_write_5m_tokens + cache_write_1h_tokens), 0)::float8 AS cache_write,
            coalesce(sum(compactions), 0)::int AS compactions
     FROM usage.lane_signals
     WHERE source = 'claude-code' AND day >= ${fromDay}::date AND day < ${toDay}::date
-    GROUP BY lane`
-  const requests = await tx`
+    GROUP BY lane`,
+  )
+  const requests = await timed(
+    `loadWeek ${label} requests`,
+    () => tx`
     SELECT lane, count(*)::int AS n FROM usage.records_unique
-    WHERE source = 'claude-code' AND ts >= ${f}::timestamptz AND ts < ${t}::timestamptz GROUP BY lane`
-  const sessions = await tx`
+    WHERE source = 'claude-code' AND ts >= ${f}::timestamptz AND ts < ${t}::timestamptz GROUP BY lane`,
+  )
+  const sessions = await timed(
+    `loadWeek ${label} sessions`,
+    () => tx`
     SELECT lane, count(*)::int AS n FROM usage.sessions
-    WHERE source = 'claude-code' AND last_ts >= ${f}::timestamptz AND first_ts < ${t}::timestamptz GROUP BY lane`
-  const skills = await tx`
+    WHERE source = 'claude-code' AND last_ts >= ${f}::timestamptz AND first_ts < ${t}::timestamptz GROUP BY lane`,
+  )
+  const skills = await timed(
+    `loadWeek ${label} skills`,
+    () => tx`
     SELECT name, count(*)::int AS loads, count(size_chars)::int AS sized, coalesce(sum(size_chars), 0)::float8 AS chars
     FROM usage.session_events
-    WHERE kind = 'skill' AND name IS NOT NULL AND ts >= ${f}::timestamptz AND ts < ${t}::timestamptz GROUP BY name`
+    WHERE kind = 'skill' AND name IS NOT NULL AND ts >= ${f}::timestamptz AND ts < ${t}::timestamptz GROUP BY name`,
+  )
 
   const moved = { five: 0, seven: 0 }
   const attributed = { five: 0, seven: 0 }
@@ -779,9 +811,12 @@ export async function weeklyReport(sql: SQL, opts: WeeklyOptions = {}): Promise<
   const [cur, prev, weights] = await sql.begin(
     'ISOLATION LEVEL REPEATABLE READ READ ONLY',
     async (tx) => {
-      const cur = await loadWeek(tx, week.from, week.to)
-      const prev = await loadWeek(tx, prevWeek.from, prevWeek.to)
-      return [cur, prev, await fitWeights(tx, { from: week.from, to: week.to })] as const
+      const cur = await timed('loadWeek current', () => loadWeek(tx, week.from, week.to, 'current'))
+      const prev = await timed('loadWeek previous', () =>
+        loadWeek(tx, prevWeek.from, prevWeek.to, 'previous'),
+      )
+      const fit = await timed('fitWeights', () => fitWeights(tx, { from: week.from, to: week.to }))
+      return [cur, prev, fit] as const
     },
   )
 

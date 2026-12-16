@@ -198,7 +198,9 @@ const INTERVALS_CTE = `WITH iv AS (
  * One fit per account and window over the intervals that end in `[from, to)`. Intervals are summed into 3 h bins (the
  * meters move in whole points, a single interval is mostly zeros and ticks), quiet intervals included: a stretch with tokens and no
  * tick is an observation of zero points, and leaving it out would inflate every slope. A bin with no Max record in it carries no
- * information about any weight and is left out (the residual of `window` already counts it). Run inside the caller's
+ * information about any weight and is left out (the residual of `window` already counts it). The records are read per interval
+ * through a fenced LATERAL (`OFFSET 0`): a plain join was planned as a hash join on `account` alone, every pair filtered on `ts`
+ * (224 s for one week on a copy of the database), the fence gives one `records_account_ts_idx` range scan per interval. Run inside the caller's
  * transaction when a report needs one snapshot.
  */
 export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[]> {
@@ -218,10 +220,14 @@ export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[
   const familyRows = (await sql.unsafe(
     `${INTERVALS_CTE}
        SELECT i.account, i.win, floor(extract(epoch FROM i.to_at) / ${BIN_SECONDS})::bigint AS bin,
-              ${FAMILY_SQL('r')} AS family, sum(${WEIGHTED_TOKENS_SQL('r')})::float8 AS weighted
+              x.family, sum(x.weighted)::float8 AS weighted
        FROM iv i
-       JOIN usage.records r
-         ON r.billing = 'max' AND r.account = i.account AND r.ts > i.from_at AND r.ts <= i.to_at
+       CROSS JOIN LATERAL (
+         SELECT ${FAMILY_SQL('r')} AS family, ${WEIGHTED_TOKENS_SQL('r')} AS weighted
+         FROM usage.records r
+         WHERE r.billing = 'max' AND r.account = i.account AND r.ts > i.from_at AND r.ts <= i.to_at
+         OFFSET 0 -- fence: without it the planner pulls the subquery up into the hash join below
+       ) x
        WHERE i.to_at >= $1::timestamptz AND i.to_at < $2::timestamptz
          AND ($3::text IS NULL OR i.account = $3::text)
        GROUP BY 1, 2, 3, 4`,

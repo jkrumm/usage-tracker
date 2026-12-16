@@ -455,6 +455,8 @@ nothing stored; the cost-weighted attribution itself is unchanged and the fit is
 `weeklyReport(sql, {week})`, `formatWeekly`, `parseIsoWeek`, `FINDING_THRESHOLDS`). Read-only, nothing stored: both
 weeks are recomputed on every run (the record of changes is a tracked file, §Finding changes). One `REPEATABLE READ` snapshot covers both weeks.
 
+**Duration.** Every phase logs one stderr line (`weekly: loadWeek current shares 1.1 s`, `weekly: fitWeights 1.2 s`); jobrun's history holds only the total. Measured on a copy of the database for 2026-W50 (12,332 intervals, 1.8 M records): `loadWeek` 3.4 s per week (shares 1.1 s, signals 1.1 to 1.6 s, the rest under 0.2 s), `fitWeights` 224.3 s before the change and 1.2 s after, 230.8 s and 8.5 s in total, output byte-identical. The cost was one statement: `fitWeights`' join onto `usage.records` was planned as a hash join on `account` alone with every pair filtered on `ts` (about 10^9 comparisons, `records_account_ts_idx` unused); it now reads the records through a fenced `LATERAL` (`OFFSET 0`), one index range scan per interval.
+
 **Range.** An ISO week is Monday 00:00 UTC to the next Monday, `[from, to)`; default = the last full week before now. The previous
 week gives the deltas. `window_attribution` / `window_intervals` are filtered on `to_at` in range (like `window --days`: the first
 interval can reach back one sampling gap), `session_events` by `ts`, `lane_signals` by `day` (weeks are whole UTC days), sessions by

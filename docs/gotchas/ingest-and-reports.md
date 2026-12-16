@@ -16,7 +16,10 @@
   lands the change, `docs/usage-schema.md` §Finding changes), printed under its finding. The report carries no secrets, hostnames or e-mails
   (skill names are untrusted free text and pass an allowlist). Window data only exists from 2026-10-24 (first quota
   reading), so 2026-W43 is partial and has no previous week. A missed run is not retried: Hermes prints a one-line
-  "no report file" for the week, and `make report WEEK=<iso> OUT=1` regenerates it.
+  "no report file" for the week, and `make report WEEK=<iso> OUT=1` regenerates it. The run is bounded by `jobrun --timeout 300`; it took 206 s on 2026-12-14
+  because `fitWeights`' join onto `usage.records` was planned as a hash join on `account` alone (224 s on a copy, 1.2 s once the join is a fenced
+  `LATERAL` with `OFFSET 0`, which keeps the planner from pulling it back up). A new join onto `usage.records` in the report needs the same check:
+  `EXPLAIN` it and look for `records_account_ts_idx`. Each phase logs its time to stderr (`weekly: <phase> N s`); a total over 60 s is a regression.
 - **Staleness fails loud.** Every collector declares `staleAfterHours` (a number, or `null` for legacy/dormant — enforced
   by `health.test.ts`). `make health` and `ingest` exit 1 when an available source's newest row (`max(ts)` in
   `usage.records`) is older than that, and `make verify` runs `health`; ingest's exit feeds `jobs-grade` and so the
