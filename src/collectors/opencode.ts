@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getSessionLane } from '../models.ts'
@@ -18,14 +18,58 @@ import type { Collector, CollectContext, CollectResult, UsageRecord } from '../t
 // read: token/cost data already lives on the assistant `message` row, nothing
 // finer is needed at the part level.
 //
-// Both tables are re-read whole each run (no cursor-filtered query) and
-// reconciled by upsert, same as before — the small DB and the short-lived
-// LaunchAgent tick make a full re-read cheap, and message rows can still be
-// updated in place while streaming.
+// Both tables are re-read whole (no cursor-filtered query) and reconciled by
+// upsert, since message rows can be updated in place while streaming. The store
+// is large (GBs, ~22k assistant messages), so an unchanged store is skipped:
+// the cursor holds the size and mtime of the db file and its -wal, and a run
+// that finds both unchanged returns no records. A whole read still happens at
+// least hourly (FULL_READ_MS) so a session_env lane line that arrives late
+// reaches its rows within the hour even when the store did not change.
 //
 // Falls back to the legacy session-grain query if `message` doesn't exist
 // (an older OpenCode build) so this collector degrades gracefully rather than
 // going dark.
+
+const FULL_READ_MS = 3_600_000
+
+type FileStat = [size: number, mtimeMs: number] | null
+
+interface SkipState {
+  v: 1
+  files: { db: FileStat; wal: FileStat }
+  fullAt: number
+  maxTs: number
+}
+
+function statFile(path: string): FileStat {
+  try {
+    const s = statSync(path)
+    return [s.size, s.mtimeMs]
+  } catch {
+    return null
+  }
+}
+
+function sameStat(a: FileStat, b: FileStat): boolean {
+  if (a === null || b === null) return a === b
+  return a[0] === b[0] && a[1] === b[1]
+}
+
+// Any other string (the old digits-only cursor, null, garbage) is no state.
+function parseState(cursor: string | null): SkipState | null {
+  if (!cursor) return null
+  try {
+    const s = JSON.parse(cursor) as Partial<SkipState> | null
+    if (s?.v !== 1 || !s.files || typeof s.fullAt !== 'number' || typeof s.maxTs !== 'number') {
+      return null
+    }
+    const { db, wal } = s.files
+    if (db === undefined || wal === undefined) return null
+    return s as SkipState
+  } catch {
+    return null
+  }
+}
 
 function dbPath(): string {
   return (
@@ -85,17 +129,34 @@ export const opencodeCollector: Collector = {
   },
 
   async collect(ctx: CollectContext): Promise<CollectResult> {
+    // Stat before the read: a write during the read leaves the stored pair older
+    // than the file and forces the next read.
+    const files = { db: statFile(dbPath()), wal: statFile(`${dbPath()}-wal`) }
+    const prev = parseState(ctx.cursor)
+    const now = Date.now()
+    if (
+      !ctx.full &&
+      prev &&
+      sameStat(prev.files.db, files.db) &&
+      sameStat(prev.files.wal, files.wal) &&
+      now - prev.fullAt < FULL_READ_MS
+    ) {
+      // No note: a note with no records is stored as `skipped`, which argo
+      // reports as a failed source.
+      return { records: [], cursor: ctx.cursor }
+    }
+
     let db: Database | undefined
     try {
       db = new Database(dbPath(), { readonly: true })
       try {
-        return collectMessages(db)
+        return withState(collectMessages(db), { files, fullAt: now })
       } catch (err) {
         // Only a missing `message` table falls back — anything else (locked DB,
         // corrupt file) should surface as a real failure below.
         const msg = err instanceof Error ? err.message : String(err)
         if (!msg.includes('no such table')) throw err
-        return collectSessions(db)
+        return withState(collectSessions(db), { files, fullAt: now })
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -104,6 +165,15 @@ export const opencodeCollector: Collector = {
       db?.close()
     }
   },
+}
+
+function withState(
+  result: CollectResult,
+  state: { files: SkipState['files']; fullAt: number },
+): CollectResult {
+  const maxTs = Number(result.cursor) || 0
+  const cursor: SkipState = { v: 1, ...state, maxTs }
+  return { ...result, cursor: JSON.stringify(cursor) }
 }
 
 function collectMessages(db: Database): CollectResult {
@@ -157,7 +227,7 @@ function toMessageRecord(row: MessageRow): UsageRecord | null {
     // join claude-code.ts uses for its own sessions, just against a different
     // id namespace. No agent-gateway line (never written, or pruned and never
     // persisted) means a manual `oc` run or an opencode wave pane, both
-    // interactive TUIs. The table is re-read whole every run, so this must not
+    // interactive TUIs. The table is re-read whole (at least hourly), so this must not
     // fall back to null: the upsert would then erase a lane once its line is gone.
     subTool: getSessionLane(row.session_id) || 'interactive',
     inputTokens: tokens.input ?? 0,

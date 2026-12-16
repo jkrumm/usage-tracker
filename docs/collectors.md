@@ -211,14 +211,21 @@ never read — token/cost data already lives on the assistant `message` row.
 Falls back to the original session-grain read (`sourceId` = session id,
 `grain: 'session'`) when `message` doesn't exist (an older OpenCode build),
 so the collector degrades gracefully instead of going dark. Both queries
-re-read their table whole every run and reconcile by upsert, same as before
-the re-add — cheap given the small DB and the 15-min LaunchAgent tick, and
-tolerant of a message row updating in place mid-stream.
+re-read their table whole and reconcile by upsert, tolerant of a message row
+updating in place mid-stream. The store is large (GBs), so an unchanged one is
+skipped: the cursor is JSON (`{ v: 1, files: { db, wal }, fullAt, maxTs }`,
+each file `[size, mtimeMs]` or null, taken before the read), and a run with
+`full` unset, both stat pairs equal and `fullAt` under an hour old returns no
+records and no note (a note with no records is stored as `skipped`, which argo
+reports as failed; the run reads `opencode ok +0 new / 0 seen`). A whole read
+happens at least hourly, so a `session_env` line that arrives late still reaches
+its rows within the hour. An old digits-only or garbage cursor is no state and
+reads. The `unreadable` note hands the cursor back unchanged.
 
 `subTool` is `getSessionLane(session_id) || "interactive"`: an agent-gateway
 dispatch writes a `session_env` line keyed by the `ses_…` id with its lane; no
 line means a manual `oc` run or an opencode wave pane, both interactive TUIs.
-The fallback must be a string, not null — the table is re-read whole every run,
+The fallback must be a string, not null — the table is re-read whole (at least hourly),
 so a null would make the upsert erase an agent-gateway lane once its log line is
 pruned and not yet in `usage.session_env` (only rows since 2026-10-06 still
 carry agent-gateway lanes).

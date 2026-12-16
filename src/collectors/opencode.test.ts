@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resetSessionBaseUrlsCacheForTest } from '../models.ts'
@@ -203,5 +203,94 @@ describe('opencode collector', () => {
       'agent-gateway:implement',
     )
     expect(records.find((r) => r.sourceId === 'msg-ses_manual')?.subTool).toBe('interactive')
+  })
+
+  describe('unchanged-store skip', () => {
+    function seed(): Database {
+      const db = new Database(dbPath, { create: true })
+      db.exec(`
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER NOT NULL);
+        CREATE TABLE message (
+          id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL,
+          time_updated INTEGER NOT NULL, data TEXT NOT NULL
+        );
+      `)
+      db.run('INSERT INTO session (id, directory, time_created) VALUES (?, ?, ?)', [
+        'ses-1',
+        '/tmp/p',
+        1_790_275_000_000,
+      ])
+      insertMessage(db, 'msg-1')
+      return db
+    }
+
+    function insertMessage(db: Database, id: string): void {
+      db.run(
+        'INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)',
+        [id, 'ses-1', 1_790_275_376_743, 1_790_275_377_961, messageData()],
+      )
+    }
+
+    async function firstRead() {
+      seed().close()
+      const first = await opencodeCollector.collect({ cursor: null, full: false, log })
+      expect(first.records).toHaveLength(1)
+      expect(first.cursor).toBeTruthy()
+      return first.cursor!
+    }
+
+    test('a second collect over the untouched file skips: no records, same cursor, no note', async () => {
+      const cursor = await firstRead()
+      const second = await opencodeCollector.collect({ cursor, full: false, log })
+      expect(second.records).toHaveLength(0)
+      expect(second.cursor).toBe(cursor)
+      expect(second.note).toBeUndefined()
+    })
+
+    test('a changed file reads again, even under a coarse mtime clock', async () => {
+      const cursor = await firstRead()
+      const db = new Database(dbPath)
+      insertMessage(db, 'msg-2')
+      db.close()
+      const later = new Date(Date.now() + 5_000)
+      utimesSync(dbPath, later, later)
+      const second = await opencodeCollector.collect({ cursor, full: false, log })
+      expect(second.records).toHaveLength(2)
+      expect(second.cursor).not.toBe(cursor)
+    })
+
+    test('full: true reads despite a matching cursor', async () => {
+      const cursor = await firstRead()
+      const second = await opencodeCollector.collect({ cursor, full: true, log })
+      expect(second.records).toHaveLength(1)
+    })
+
+    test('a cursor whose last whole read is over an hour old reads', async () => {
+      const cursor = await firstRead()
+      const stale = { ...JSON.parse(cursor), fullAt: Date.now() - 61 * 60_000 }
+      const second = await opencodeCollector.collect({
+        cursor: JSON.stringify(stale),
+        full: false,
+        log,
+      })
+      expect(second.records).toHaveLength(1)
+      expect(JSON.parse(second.cursor!).fullAt).toBeGreaterThan(stale.fullAt)
+    })
+
+    test('a digits-only or garbage cursor reads', async () => {
+      await firstRead()
+      for (const cursor of ['1790275376743', 'not json', '{"v":2}']) {
+        const second = await opencodeCollector.collect({ cursor, full: false, log })
+        expect(second.records).toHaveLength(1)
+      }
+    })
+
+    test('an unreadable store keeps the cursor and notes it', async () => {
+      writeFileSync(dbPath, 'not a database')
+      const second = await opencodeCollector.collect({ cursor: 'keep', full: false, log })
+      expect(second.records).toHaveLength(0)
+      expect(second.cursor).toBe('keep')
+      expect(second.note).toStartWith('unreadable:')
+    })
   })
 })
