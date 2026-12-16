@@ -116,7 +116,7 @@ export function formatReprice(result: RepriceResult): string {
     lines.push(
       `${m.model.padEnd(24)} ${String(m.changed).padStart(7)} ` +
         `${m.oldCostUsd.toFixed(4).padStart(11)} ${m.newCostUsd.toFixed(4).padStart(11)} ` +
-        `${(delta >= 0 ? '+' : '') + delta.toFixed(4)}`.padStart(12),
+        ((delta >= 0 ? '+' : '') + delta.toFixed(4)).padStart(12),
     )
   }
   const verb = result.dryRun ? 'would reprice' : 'repriced'

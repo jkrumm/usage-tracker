@@ -125,6 +125,7 @@ class Acc {
   }
 }
 
+const byKey = <V>([a]: [string, V], [b]: [string, V]): number => (a < b ? -1 : a > b ? 1 : 0)
 const usd = (x: number): string => x.toFixed(2)
 const signed = (x: number, d = 2): string => `${x >= 0 ? '+' : '-'}${Math.abs(x).toFixed(d)}`
 const int = (x: number): string => Math.round(x).toLocaleString('en-US')
@@ -198,7 +199,7 @@ export async function buildProof(ctx: Ctx): Promise<void> {
     l.push(it)
   }
 
-  for (const [k, items] of [...groups].sort()) {
+  for (const [k, items] of [...groups].sort(byKey)) {
     const [source, month] = k.split('|') as [string, string]
     const [from, to] = monthRange(month)
     const rows = await sql`
@@ -766,7 +767,7 @@ export async function buildProof(ctx: Ctx): Promise<void> {
   out.push(
     table(
       ['source', 'rows', 'Argo $'],
-      [...argoOnlyBySource].sort().map(([s, v]) => [s, int(v.rows), usd(v.cost)]),
+      [...argoOnlyBySource].sort(byKey).map(([s, v]) => [s, int(v.rows), usd(v.cost)]),
     ),
   )
   out.push('')
@@ -913,7 +914,7 @@ export async function buildProof(ctx: Ctx): Promise<void> {
   out.push('')
   const note = (k: string): number => u.notes.get(k) ?? 0
   const noteLines: string[] = []
-  for (const [k, v] of [...u.notes].sort()) noteLines.push(`- ${k}: ${int(v)}`)
+  for (const [k, v] of [...u.notes].sort(byKey)) noteLines.push(`- ${k}: ${int(v)}`)
   out.push('Counters from the union step:')
   out.push('')
   out.push(noteLines.join('\n') || 'none')
@@ -944,7 +945,7 @@ export async function buildProof(ctx: Ctx): Promise<void> {
   out.push(
     table(
       ['source', 'rows', 'old cost $', 'now NULL'],
-      [...markers].sort().map(([s, m]) => [s, int(m.rows), usd(m.cost), int(m.nullCost)]),
+      [...markers].sort(byKey).map(([s, m]) => [s, int(m.rows), usd(m.cost), int(m.nullCost)]),
     ),
   )
   out.push('')
@@ -1040,7 +1041,7 @@ export async function buildProof(ctx: Ctx): Promise<void> {
     table(
       ['source', 'rows', 'inserted', 'skipped: row exists'],
       [...ctx.counts]
-        .sort()
+        .sort(byKey)
         .map(([s, c]) => [s, int(c.items), int(c.inserted), int(c.skippedExisting)]),
     ),
   )

@@ -69,6 +69,7 @@ const PROOF = flag('no-proof')
       `../docs/backfill/${new Date().toISOString().slice(0, 10)}-argo-usage-record.md`,
     ))
 
+const byKey = <V>([a]: [string, V], [b]: [string, V]): number => (a < b ? -1 : a > b ? 1 : 0)
 const log = (msg: string): void =>
   console.log(`[backfill] ${new Date().toISOString().slice(11, 19)} ${msg}`)
 
@@ -368,7 +369,7 @@ async function main(): Promise<void> {
       `SQLite-only ${sum(u.sqliteOnly, (x) => x.rows)} rows $${sum(u.sqliteOnly, (x) => x.cost).toFixed(2)} | ` +
       `Argo-only ${u.items.filter((i) => i.chosen.origin === 'argo').length} rows`,
   )
-  for (const [k, v] of [...u.notes].sort()) log(`  ${k}: ${v}`)
+  for (const [k, v] of [...u.notes].sort(byKey)) log(`  ${k}: ${v}`)
   for (const s of u.skippedList.slice(0, 20))
     log(`  skipped ${s.source}/${s.sourceId} ts=${JSON.stringify(s.ts)} grain=${s.grain}`)
 
@@ -378,10 +379,10 @@ async function main(): Promise<void> {
   try {
     if (DRY) {
       log('dry run: no writes')
-      for (const [source, list] of [...bySource].sort())
+      for (const [source, list] of [...bySource].sort(byKey))
         counts.set(source, { items: list.length, inserted: 0, skippedExisting: 0 })
     } else {
-      for (const [source, list] of [...bySource].sort()) {
+      for (const [source, list] of [...bySource].sort(byKey)) {
         list.sort((a, b) =>
           a.chosen.row.ts < b.chosen.row.ts
             ? -1

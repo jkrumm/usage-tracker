@@ -7,8 +7,8 @@ import { canonDecimal, type OffPeak, type Schedule, type Tier } from './normaliz
 
 const dec = (v: unknown): string | null =>
   v === null || v === undefined ? null : canonDecimal(String(v))
-const json = <T>(v: unknown): T | null =>
-  v === null || v === undefined ? null : typeof v === 'string' ? (JSON.parse(v) as T) : (v as T)
+const json = (v: unknown): unknown =>
+  v === null || v === undefined ? null : typeof v === 'string' ? JSON.parse(v) : v
 
 function rowSchedule(row: Record<string, unknown>): Schedule {
   return {
@@ -19,9 +19,9 @@ function rowSchedule(row: Record<string, unknown>): Schedule {
       cache_write_5m: dec(row.cache_write_5m),
       cache_write_1h: dec(row.cache_write_1h),
     },
-    batch: json(row.batch),
-    tiers: json<Tier[]>(row.tiers),
-    offPeak: json<OffPeak>(row.off_peak),
+    batch: json(row.batch) as Schedule['batch'],
+    tiers: json(row.tiers) as Tier[] | null,
+    offPeak: json(row.off_peak) as OffPeak | null,
   }
 }
 

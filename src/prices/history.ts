@@ -48,7 +48,7 @@ export async function applyHistory(
     result.snapshots++
     for (const key of keys) {
       const timeline = timelines.get(key) as PriceRow[]
-      const inForce = [...timeline].reverse().find((r) => r.validFrom <= snap.date)
+      const inForce = timeline.findLast((r) => r.validFrom <= snap.date)
       const next = normalizeLiteLLM(snap.catalog[key])
       // A snapshot where the key is missing or unusable says nothing; the previous schedule stands.
       if (!next || (inForce && droppedRate(inForce.schedule, next))) {

@@ -101,7 +101,7 @@ describePg('pg migrations', () => {
     const dir = freshDir('race')
     writeFileSync(join(dir, '0100_race.sql'), 'CREATE TABLE usage.race (id int);')
     const results = await Promise.all([migrate(sql, { dir }), migrate(sql, { dir })])
-    expect(results.map((r) => r.applied.length).sort()).toEqual([0, 1])
+    expect(results.map((r) => r.applied.length).sort((a, b) => a - b)).toEqual([0, 1])
   })
 })
 

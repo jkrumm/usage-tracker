@@ -901,7 +901,7 @@ describe('claude-code two-root collector', () => {
         (first.events ?? [])
           .filter((e) => e.kind === 'tool')
           .map((e) => [e.eventId, e.agentId, e.name])
-          .sort(),
+          .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)),
       ).toEqual([
         ['tool:toolu_a', undefined, 'Skill'],
         ['tool:toolu_b', undefined, 'Skill'],

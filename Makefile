@@ -80,9 +80,11 @@ format: ## Format with oxfmt
 lint: ## Lint with oxlint (type-aware)
 	bunx --no-install oxlint --type-aware .
 
-check: ## All local validation: frozen install, oxfmt, oxlint --type-aware, tsc, test suite
+check: ## All local validation: frozen install, pin compare, oxfmt, oxlint --type-aware, tsc, test suite
 	@echo "==> install (bun install --frozen-lockfile)"
 	@bun install --frozen-lockfile
+	@echo "==> pins (basalt-config toolPins)"
+	@bun node_modules/basalt-config/src/pins.ts
 	@echo "==> format (oxfmt --check)"
 	@bunx --no-install oxfmt --check .
 	@echo "==> lint (oxlint --type-aware)"

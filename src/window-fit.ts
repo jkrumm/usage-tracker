@@ -78,7 +78,7 @@ function hash(text: string): number {
 
 /** Least squares through the origin: solve (X'X) b = X'y by Gaussian elimination; null when the columns are collinear. */
 export function solve(bins: readonly FitBin[], k: number): number[] | null {
-  const a: number[][] = Array.from({ length: k }, () => new Array<number>(k + 1).fill(0))
+  const a: number[][] = Array.from({ length: k }, () => Array.from({ length: k + 1 }, () => 0))
   for (const bin of bins) {
     for (let i = 0; i < k; i++) {
       const row = a[i] as number[]
@@ -106,7 +106,7 @@ export function solve(bins: readonly FitBin[], k: number): number[] | null {
       for (let c = col; c <= k; c++) row[c] = (row[c] as number) - f * (pivotRow[c] as number)
     }
   }
-  const b = new Array<number>(k).fill(0)
+  const b = Array.from({ length: k }, () => 0)
   for (let i = k - 1; i >= 0; i--) {
     const row = a[i] as number[]
     let s = row[k] as number
@@ -137,8 +137,8 @@ export function fitBins(
 ): Fit {
   const none: Fit = {
     coef: null,
-    low: new Array<number | null>(k).fill(null),
-    high: new Array<number | null>(k).fill(null),
+    low: Array.from({ length: k }, (): number | null => null),
+    high: Array.from({ length: k }, (): number | null => null),
   }
   if (k === 0 || bins.length <= k) return none
   const coef = solve(bins, k)

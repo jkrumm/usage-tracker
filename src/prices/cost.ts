@@ -82,7 +82,7 @@ function priceAt(book: PriceBook, model: string, ts: Date): ResolvedPrice | null
   const rows = book.prices
     .filter((p) => p.modelKey === key)
     .sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())
-  const current = [...rows].reverse().find((p) => p.validFrom <= ts)
+  const current = rows.findLast((p) => p.validFrom <= ts)
   const row = current ?? rows[0]
   if (row)
     return {

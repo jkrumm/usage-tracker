@@ -67,19 +67,14 @@ push step.
 
 ## Validate
 
-`make check` runs a frozen-lockfile `bun install`, `oxfmt --check`, `oxlint --type-aware`,
-`tsc --noEmit` and then `bun test` (Bun's runner; `*.test.ts` colocated in `src/`). `bun run format`
-fixes formatting. The targets are side-effect free — every pipeline suite (ingest, collectors, report, health, writer,
-prices) creates and drops a `usage_test_<random>` database as the admin role; the few SQLite tests left read scratch
-files under `mkdtemp` (the sources' own stores). The harness
-(`src/pg/testing.ts`) opens its admin connection over the unix socket of the mini's native cluster (`/tmp`, the OS user, no
-password; the superuser has none), or over TCP when `USAGE_TEST_PG_URL` / `USAGE_TEST_PG_USER` + `USAGE_TEST_PG_PASSWORD` are set;
+`make check` runs a frozen-lockfile `bun install`, the `basalt-config` pin compare (`package.json` tool versions equal its `toolPins`), `oxfmt --check`, `oxlint --type-aware`,
+`tsc --noEmit` and then `bun test`. `bun run format`
+fixes formatting. `.oxlintrc.json` extends basalt-config's oxlint base; its own switches are `unicorn/no-array-sort` off (64 findings) and `typescript/no-unnecessary-type-conversion` off (20), each too wide to rewrite for no defect, and `no-explicit-any` off under `scripts/**`. Every pipeline suite (ingest, collectors, report, health, writer,
+prices) creates and drops a `usage_test_<random>` database as the admin role; the few SQLite tests left read `mkdtemp` scratch files. The harness (`src/pg/testing.ts`) opens its admin connection over the unix socket of the mini's native cluster (`/tmp`, the OS user, no password), or over TCP when `USAGE_TEST_PG_URL` / `USAGE_TEST_PG_USER` + `USAGE_TEST_PG_PASSWORD` are set;
 without either those suites skip with the reason in their name (a green run with skips proves nothing: check the count). No test touches the network.
-The Postgres suites use the admin role (the OS user, superuser) on the shared mini server because they must `CREATE`/`DROP`
-scratch databases; nothing else needs it. Scratch names are strictly `usage_test_<12 hex>` and `src/pg/testing.ts`
+Scratch names are strictly `usage_test_<12 hex>` and `src/pg/testing.ts`
 (`assertScratchName`) refuses to create or drop any other name. `ARGS` (`make test ARGS=src/prices`) reaches the shell as an
-environment variable, never spliced into the command text. The suite runs with `bun test --parallel=4` (about 7 s instead of 14 s, which is the
-slot time a lead pays per check). With `FACTORY_JUNIT_DIR` set, `make test` also writes `usage-tracker.xml` there (JUnit); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
+environment variable, never spliced into the command text. The suite runs with `bun test --parallel=4` (7 s instead of 14 s per check). With `FACTORY_JUNIT_DIR` set, `make test` also writes `usage-tracker.xml` there (JUnit); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
 
 ## Deploy
 
