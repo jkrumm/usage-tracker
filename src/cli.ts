@@ -2,6 +2,7 @@
 import { buildBudget, buildExplain, formatBudget, formatExplain } from './budget.ts'
 import { collectQuota, formatQuotaReport } from './collectors/claude-quota.ts'
 import { collectors } from './collectors/index.ts'
+import { buildPin, putPin } from './pin.ts'
 import { DEFAULT_IU_KEY, IU_KEYS, iuKeyDef } from './iu-keys.ts'
 import { collectPortal, iuPortalFreshnessAll } from './collectors/iu-portal.ts'
 import { runCreditPass } from './credit/index.ts'
@@ -58,6 +59,8 @@ COMMANDS
   quota                  Claude account 5h/7d quota series + picker decisions
     --days <N>           Window in days (default 7)
   quota-sample           Store the current Claude account quota readings only (the 60 s agent); exit 1 when the CLI cannot be read
+  pin                    PUT the claude-usage pin (Max windows per account) to Iris now (ingest does it last); exit 1 when it fails
+    --dry-run            Print the pin body instead; nothing is read from secrets-run or sent
   budget [--key <id>]    IU cap per key (rolling 30 days): portal cost vs the limit, drop-off, portal vs tracked per day/model
     --explain <model>    Day-by-day portal vs tracked for one model: tokens, implied rate, tracked cost by source
   iu-portal [--key <id>] Fetch the IU portal cost report now, every key unless given (ignores the hourly throttle)
@@ -118,6 +121,7 @@ const COMMANDS = new Set([
   'repair',
   'quota',
   'quota-sample',
+  'pin',
   'iu-portal',
   'credit',
   'stats',
@@ -302,6 +306,15 @@ async function main(): Promise<number> {
         return 2
       }
       process.stdout.write(`${await formatQuotaReport(sql, days)}\n`)
+      return 0
+    }
+
+    if (cmd === 'pin') {
+      if (rest.includes('--dry-run')) {
+        process.stdout.write(`${JSON.stringify(await buildPin(sql), null, 2)}\n`)
+        return 0
+      }
+      process.stdout.write(`pin: ${await putPin(sql)}\n`)
       return 0
     }
 

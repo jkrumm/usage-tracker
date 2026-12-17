@@ -367,6 +367,19 @@ ref, a failed read or a value starting `REPLACE` skips that org with one log lin
 - Ingest runs the pass last (after the collectors, the quota / picks pass and the portal), isolated: a failure logs and the run still succeeds.
   Not run with `--source` or an injected collector set.
 
+### Iris pin (`pin`, not a `records` source)
+
+`ingest` ends with one PUT of the pin `claude-usage` to Iris (`src/pin.ts`; `pin` on the CLI does the same now, `pin --dry-run`
+prints the body). Iris never calls back, so the pin stays current only while `ingest` runs: `staleAfter` is 2700 s (three missed
+900 s runs) and Iris then marks the card stale. The board holds one stat block per account, titled with its registry id, with the
+5-hour and the weekly window as a meter (success under 70 %, warning from 70, danger from 90) and the reset time while it lies in
+the future; an account without a 5-hour window shows the week alone; a reading older than 30 minutes says so. Then a line chart of the weekly percent over 7 days in 6-hour
+buckets (last sample of a bucket). The accounts are those with a `usage.quota_samples` row in the last 24 hours: the sampler only writes
+enabled accounts, so a disabled one drops off. No reading at all: nothing is sent and the card goes stale. The base URL and token come
+from `secrets-run read` (`op://mini/iris/notify-url`, `op://mini/iris/agent-notify-token`), never `op`. A failure (Iris down, a refused
+body, an unresolvable secret) is logged as `pin: ...` and ends the `usage.pass` span `pin` in error; it never fails the ingest and is
+not stored in `collector_state`, so `health` does not read it. The pin never pushes a notification.
+
 ### Gateway collectors (retired)
 
 The `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and

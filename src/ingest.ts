@@ -6,6 +6,7 @@ import { collectPortal, type PortalFetcher } from './collectors/iu-portal.ts'
 import { collectors as allCollectors } from './collectors/index.ts'
 import { withSpan, type Span } from 'basalt-server/telemetry'
 import { log } from './log.ts'
+import { putPin, type PinOptions, type PinOutcome } from './pin.ts'
 import { markSessionEnvsPersisted, pendingSessionEnvs, useStoredSessionEnvs } from './models.ts'
 import { upsertSessionEvents } from './pg/events.ts'
 import { repairAttribution, type RepairOptions, type RepairResult } from './pg/repair.ts'
@@ -70,6 +71,8 @@ export interface IngestSummary {
   credit: CreditPassResult | 'throttled' | null
   /** The attribution repair pass: its counts, `'throttled'` (ran within the hour) or null (not asked for, or it failed). */
   repair: RepairResult | 'throttled' | null
+  /** The Iris pin: what the PUT did, or null (not asked for, or it failed; a failure is only logged). */
+  pin: PinOutcome | null
 }
 
 export interface IngestOptions {
@@ -92,6 +95,8 @@ export interface IngestOptions {
   repair?: boolean | RepairOptions
   /** Refresh the stored usage.session_window_share (src/pg/window-share.ts): default same condition as `accounts`. */
   windowShare?: boolean
+  /** PUT the `claude-usage` pin to Iris (src/pin.ts): `true`, or its options (tests). Default: same condition as `accounts`. */
+  pin?: boolean | PinOptions
 }
 
 /**
@@ -235,13 +240,38 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
     }
   }
 
+  // Last pass: it reads the quota samples this run stored and talks to a service outside this host. A failure is
+  // logged and never fails the run; it is not recorded in collector_state, so `health` stays about the data.
+  const pin = opts.pin ?? (!opts.only && !opts.collectors)
+  let pinResult: PinOutcome | null = null
+  if (pin) {
+    try {
+      pinResult = await passSpan('pin', async (span) => {
+        const done = await putPin(sql, pin === true ? {} : pin)
+        span.setAttribute('usage.status', done === 'put' ? 'ok' : 'skipped')
+        return done
+      })
+    } catch (err) {
+      log.error(`pin: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   let unpriced: UnpricedModel[] = []
   try {
     unpriced = await unpricedByModel(sql)
   } catch (err) {
     log.error(`unpriced: ${err instanceof Error ? err.message : String(err)}`)
   }
-  return { results, unpriced, quota, picks, portal, credit: creditResult, repair: repairResult }
+  return {
+    results,
+    unpriced,
+    quota,
+    picks,
+    portal,
+    credit: creditResult,
+    repair: repairResult,
+    pin: pinResult,
+  }
 }
 
 export interface EventBackfill {
