@@ -383,6 +383,10 @@ from `secrets-run read` (`op://mini/iris/notify-url`, `op://mini/iris/agent-noti
 body, an unresolvable secret) is logged as `pin: ...` and ends the `usage.pass` span `pin` in error; it never fails the ingest and is
 not stored in `collector_state`, so `health` does not read it. The pin never pushes a notification.
 
+### Claude quota (`claude-quota`, not a `records` source)
+
+`collectQuota` stores one `usage.quota_samples` row per enabled account from `claude-account usage --json`. The CLI prints `five_hour: null` for a window that is not open, for a plan without a five-hour limit and for an unread figure; the collector stores which one in `five_hour_state` (`open` / `none` / `weekly_only` / `unread`, rule in `docs/usage-schema.md` §Five-hour state). `iu` is on a weekly-only plan (`session_limit: false`): its five-hour figure is null in every row and never has a reset instant, so its state is `weekly_only` permanently, never a gap to fill. Absent `session_limit` or `endpoint` (an older CLI) reads as `unread`, never as `none`.
+
 ### Gateway collectors (retired)
 
 The `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and

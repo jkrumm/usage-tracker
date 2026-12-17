@@ -77,15 +77,61 @@ describePg('collectQuota (Postgres)', () => {
     expect([...rows]).toEqual([{ at: 900 }, { at: 960 }])
   })
 
-  test('an account without a session limit stores a NULL 5h window', async () => {
+  test('an account without a session limit stores a NULL 5h window as weekly_only', async () => {
     fakeCli({
       accounts: [
         acct({ session_limit: false, five_hour: null, five_hour_age_s: null, sampled_at: 900 }),
       ],
     })
     expect(await collectQuota(db, 1_000_000)).toBe(1)
-    const [row] = await db`SELECT five_hour_pct, seven_day_pct FROM usage.quota_samples`
-    expect(row).toEqual({ five_hour_pct: null, seven_day_pct: 88 })
+    const [row] =
+      await db`SELECT five_hour_pct, seven_day_pct, five_hour_state FROM usage.quota_samples`
+    expect(row).toEqual({ five_hour_pct: null, seven_day_pct: 88, five_hour_state: 'weekly_only' })
+  })
+
+  test('a NULL 5h window is "none" after a full endpoint answer and "unread" otherwise', async () => {
+    const endpoint = { outcome: 'ok', status: 200, age_s: 5 }
+    const noFive = {
+      five_hour: null,
+      five_hour_resets_at: null,
+      five_hour_age_s: null,
+      session_limit: true,
+    }
+    fakeCli({
+      accounts: [
+        acct({ id: 'me', ...noFive, source: 'oauth', endpoint, sampled_at: 900 }),
+        acct({ id: 'me2', ...noFive, source: 'peer', endpoint, sampled_at: 900 }),
+        acct({
+          id: 'a3',
+          ...noFive,
+          source: 'oauth',
+          endpoint: { outcome: 'http', status: 429 },
+          sampled_at: 900,
+        }),
+        acct({ id: 'a4', ...noFive, source: 'oauth', sampled_at: 900 }),
+        acct({
+          id: 'a5',
+          ...noFive,
+          source: 'oauth',
+          endpoint,
+          seven_day: null,
+          five_hour: 7,
+          sampled_at: 900,
+        }),
+        acct({ id: 'a6', source: 'statusline', five_hour: 0, sampled_at: 900 }),
+      ],
+    })
+    expect(await collectQuota(db, 1_000_000)).toBe(6)
+    const rows =
+      await db`SELECT account, five_hour_pct, five_hour_state FROM usage.quota_samples ORDER BY account`
+    expect([...rows]).toEqual([
+      { account: 'a3', five_hour_pct: null, five_hour_state: 'unread' },
+      { account: 'a4', five_hour_pct: null, five_hour_state: 'unread' },
+      { account: 'a5', five_hour_pct: 7, five_hour_state: 'open' },
+      { account: 'a6', five_hour_pct: 0, five_hour_state: 'open' },
+      { account: 'me', five_hour_pct: null, five_hour_state: 'none' },
+      { account: 'me2', five_hour_pct: null, five_hour_state: 'unread' },
+    ])
   })
 
   test('skips disabled accounts and accounts with both windows null', async () => {
@@ -170,6 +216,7 @@ describe('parseAccountUsage', () => {
     expect(parseAccountUsage(acct({ id: '' }))).toBeNull()
     expect(parseAccountUsage(acct({ auth_ok: 'yes' }))).toBeNull()
     expect(parseAccountUsage(acct({ seven_day_resets_at: Number.NaN }))).toBeNull()
+    expect(parseAccountUsage(acct({ session_limit: 'no' }))).toBeNull()
     expect(parseAccountUsage('nope')).toBeNull()
   })
 })

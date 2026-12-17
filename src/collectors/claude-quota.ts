@@ -16,6 +16,8 @@ const SCRUBBED_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHRO
 interface AccountUsage {
   id: string
   enabled: boolean
+  /** False for a weekly-only plan (no five-hour limit); null on a CLI that does not report it. */
+  session_limit: boolean | null
   five_hour: number | null
   seven_day: number | null
   five_hour_resets_at: number | null
@@ -27,7 +29,12 @@ interface AccountUsage {
   auth_ok: boolean | null
   exhausted_until: number | null
   source: string | null
+  /** The last usage-endpoint call's outcome and HTTP status (the CLI's `endpoint` object); null when none was recorded. */
+  endpoint_ok: boolean | null
 }
+
+/** What a null `five_hour_pct` means; see migration 0031. */
+export type FiveHourState = 'open' | 'none' | 'weekly_only' | 'unread'
 
 function binary(): string {
   return process.env.USAGE_CLAUDE_ACCOUNT_BIN ?? `${homedir()}/.local/bin/claude-account`
@@ -58,9 +65,18 @@ export function parseAccountUsage(raw: unknown): AccountUsage | null {
   if ((fiveAge ?? 0) < 0 || (sevenAge ?? 0) < 0) return null
   if (r.auth_ok != null && typeof r.auth_ok !== 'boolean') return null
   if (r.source != null && typeof r.source !== 'string') return null
+  if (r.session_limit != null && typeof r.session_limit !== 'boolean') return null
+  const ep = r.endpoint
+  const endpointOk =
+    ep && typeof ep === 'object'
+      ? (ep as Record<string, unknown>).outcome === 'ok' &&
+        (ep as Record<string, unknown>).status === 200
+      : null
   return {
     id: r.id,
     enabled: r.enabled !== false,
+    session_limit: (r.session_limit as boolean | null | undefined) ?? null,
+    endpoint_ok: endpointOk,
     five_hour: five!,
     seven_day: seven!,
     five_hour_resets_at: fiveReset!,
@@ -128,6 +144,18 @@ async function readUsage(): Promise<AccountUsage[] | null> {
 const clampPct = (v: number | null): number | null =>
   v == null ? null : Math.min(100, Math.max(0, Math.round(v)))
 
+/**
+ * Why a five-hour figure is what it is. A reading is "none" only when the account's own endpoint answered 200 with a
+ * weekly window and no five-hour one: a peer or statusline copy, a failed call or an old CLI cannot say the window is
+ * absent, so it stays "unread".
+ */
+export function fiveHourState(a: AccountUsage): FiveHourState {
+  if (a.five_hour != null) return 'open'
+  if (a.session_limit === false) return 'weekly_only'
+  if (a.source === 'oauth' && a.endpoint_ok === true && a.seven_day != null) return 'none'
+  return 'unread'
+}
+
 /** ISO timestamp of an epoch, or null when it is not a representable date. */
 function iso(epoch: number | null, unit: 's' | 'ms'): string | null {
   if (epoch == null) return null
@@ -162,6 +190,7 @@ export async function collectQuota(sql: SQL, now = Date.now()): Promise<number |
       sampled_at: sampledAt,
       machine,
       five_hour_pct: clampPct(a.five_hour),
+      five_hour_state: fiveHourState(a),
       seven_day_pct: clampPct(a.seven_day),
       five_hour_resets_at: iso(a.five_hour_resets_at, 's'),
       seven_day_resets_at: iso(a.seven_day_resets_at, 's'),
@@ -174,13 +203,13 @@ export async function collectQuota(sql: SQL, now = Date.now()): Promise<number |
   const inserted = await sql`
     INSERT INTO usage.quota_samples
       (account, sampled_at, machine, five_hour_pct, seven_day_pct, five_hour_resets_at, seven_day_resets_at, auth_ok,
-       exhausted_until, source)
+       exhausted_until, source, five_hour_state)
     SELECT account, sampled_at, machine, five_hour_pct, seven_day_pct, five_hour_resets_at, seven_day_resets_at, auth_ok,
-           exhausted_until, source
+           exhausted_until, source, five_hour_state
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS j(
       account text, sampled_at timestamptz, machine text, five_hour_pct integer, seven_day_pct integer,
       five_hour_resets_at timestamptz, seven_day_resets_at timestamptz, auth_ok boolean, exhausted_until timestamptz,
-      source text)
+      source text, five_hour_state text)
     ORDER BY account, sampled_at
     ON CONFLICT (account, sampled_at, machine) DO NOTHING
     RETURNING 1`

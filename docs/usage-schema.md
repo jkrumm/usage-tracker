@@ -25,7 +25,7 @@ All names lower_snake, times `timestamptz`, money and rates `numeric`, raw paylo
 |-|-|-|
 | `records` | one row per billable unit (a message, or a session for session-grain sources) | `UNIQUE (source, source_id)` |
 | `sessions` | the session as an entity for every lane | `UNIQUE (source, source_session_id)` |
-| `quota_samples` | Max-window readings per account | `PK (account, sampled_at, machine)` |
+| `quota_samples` | Max-window readings per account; `five_hour_state` says what a NULL `five_hour_pct` means, see [Five-hour state](#five-hour-state-quota_samplesfive_hour_state) | `PK (account, sampled_at, machine)` |
 | `account_picks` | the account picker's decisions | `PK (ts, lane, machine)` |
 | `credit_cycles` | one API-credit cycle per account: grant, metered, reconciled and unspent USD (`cycle_end` NULL while the billing day is unknown), see [API credit](#api-credit-billing-the-inference-gateway) | `PK (account, cycle_start)` |
 | `gateway_picks` | the inference gateway's routing decisions | `PK (request_id, picked)` |
@@ -305,6 +305,20 @@ The Admin API side is in `docs/collectors.md` §Admin API cost.
   `reconciled_usd` / `unspent_usd` until 7 days after `cycle_end`; `closed_at` never moves and the row freezes after that. A past cycle the request window does not reach (before the API's 2026-01-01 floor) stays open and the pass logs it. An open cycle keeps
   `reconciled_usd`, `unspent_usd` and `closed_at` NULL. A quiet org (no cost rows) closes with `reconciled_usd = 0`: the snapshot, not a row, proves it.
   The snapshot is read from the responses of the pass, not from the table, so a failed Admin call leaves the reconciled columns alone.
+
+## Five-hour state (`quota_samples.five_hour_state`)
+
+Migration 0031. The CLI prints a five-hour figure of null for three different facts; the collector (`fiveHourState` in `src/collectors/claude-quota.ts`) stores which one:
+
+| `five_hour_state` | `five_hour_pct` | Meaning |
+|-|-|-|
+| `open` | the percent (a real 0 included) | a five-hour window is open |
+| `none` | NULL | a session-limit account whose own usage-endpoint answer (`source = 'oauth'`, endpoint outcome `ok`, HTTP 200) carries a weekly window and no five-hour one: no window is open, a reader may show 0 % |
+| `weekly_only` | NULL | the plan has no five-hour limit (`session_limit = false`, `iu`'s Ultra plan); permanent, a reader shows no five-hour meter |
+| `unread` | NULL | the figure was not read: a peer or statusline copy that omits it, a failed endpoint call, a CLI without `session_limit` / `endpoint`; a reader shows a gap |
+| NULL | NULL | a row from before the migration; the meaning is not recoverable |
+
+Rows from before the migration with a percent were set to `open`. A `none` needs the endpoint's own answer, so `me` / `me2` read through `peer` or `statusline` while the account is idle stay `unread`.
 
 ## Window share (headline metric, U5)
 
