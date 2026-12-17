@@ -45,7 +45,7 @@ Paths are from the repo root.
   `usage.iu_portal_cost` / `iu_portal_total`. See the "IU portal cost" gotcha.
 - `src/collectors/claude-quota.ts`, `src/collectors/account-picks.ts` — not `records` sources: the Claude Max account
   quota series and the dotfiles picker's decisions (`usage.quota_samples` / `usage.account_picks`).
-- `src/pin.ts` — the `claude-usage` pin in Iris: `ingest` PUTs one board last (a stat block per account with its 5 h and weekly window, then a
+- `src/pin.ts` — the `claude-usage` pin in Iris: `ingest` PUTs one board last (a meters row per account with its 5 h and weekly window, then a
   weekly-percent line chart from `usage.quota_samples`), or `pin [--dry-run]` on the CLI. A failure is logged, never fatal; see `docs/collectors.md` §Iris pin.
 - `src/collectors/athena-teamchat.ts` — Athena Teamchat's own spend from its Postgres (the team key's).
 - `src/prices/` (`normalize.ts`, `cost.ts`, `sync.ts`, `history.ts`, `aliases.ts`, `store.ts`) — the effective-dated

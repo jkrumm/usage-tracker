@@ -371,10 +371,13 @@ ref, a failed read or a value starting `REPLACE` skips that org with one log lin
 
 `ingest` ends with one PUT of the pin `claude-usage` to Iris (`src/pin.ts`; `pin` on the CLI does the same now, `pin --dry-run`
 prints the body). Iris never calls back, so the pin stays current only while `ingest` runs: `staleAfter` is 2700 s (three missed
-900 s runs) and Iris then marks the card stale. The board holds one stat block per account, titled with its registry id, with the
-5-hour and the weekly window as a meter (success under 70 %, warning from 70, danger from 90) and the reset time while it lies in
-the future; an account without a 5-hour window shows the week alone; a reading older than 30 minutes says so. Then a line chart of the weekly percent over 7 days in 6-hour
-buckets (last sample of a bucket). The accounts are those with a `usage.quota_samples` row in the last 24 hours: the sampler only writes
+900 s runs) and Iris then marks the card stale. The board is one `meters` block: a row per account, sorted by id, with the 5-hour and
+the weekly window as meters (success under 70 %, warning from 70, danger from 90). A row takes the tone of its fuller window and the
+reset time of that window while it lies in the future; the `Frei in` column exists only when some row has a time. An account without a
+5-hour window reads `kein 5-Std.-Limit` (`kein Wochenlimit` for the reverse); a reading older than 30 minutes is noted as `vor N min
+gemessen`. Then a line chart of the weekly percent over 7 days in 6-hour buckets (last sample of a bucket): `xKind: "time"` with ISO
+instants, one series per row in the row's tone, no title. Iris draws a legend for any chart with more than one series, and its spec
+has no switch for it. The accounts are those with a `usage.quota_samples` row in the last 24 hours: the sampler only writes
 enabled accounts, so a disabled one drops off. No reading at all: nothing is sent and the card goes stale. The base URL and token come
 from `secrets-run read` (`op://mini/iris/notify-url`, `op://mini/iris/agent-notify-token`), never `op`. A failure (Iris down, a refused
 body, an unresolvable secret) is logged as `pin: ...` and ends the `usage.pass` span `pin` in error; it never fails the ingest and is

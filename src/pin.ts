@@ -43,15 +43,19 @@ export interface WeeklySeries {
   series: Array<{ name: string; values: Array<number | null> }>
 }
 
-interface StatItem {
+/** One cell of an Iris `meters` row: a meter with its text, or a text alone. */
+interface MeterCell {
+  value?: number
+  text: string
+}
+
+/** One row of an Iris `meters` block: the label, its tone, the 5 h and the week cell, a note and a reset time. */
+interface MeterRow {
   label: string
-  value: number
-  unit: string
   tone: Tone
-  meter: number
-  hint?: string
+  cells: MeterCell[]
+  note?: string
   time?: string
-  timeLabel?: string
 }
 
 export interface PinBody {
@@ -69,32 +73,45 @@ export function toneFor(pct: number): Tone {
   return 'success'
 }
 
-function ageHint(ageMs: number): string {
-  const minutes = Math.round(ageMs / 60_000)
-  return minutes < 120 ? `reading ${minutes} min old` : `reading ${Math.round(minutes / 60)} h old`
+const METER_COLUMNS = ['5 Stunden', 'Woche']
+const TIME_COLUMN = 'Frei in'
+
+/** The window that limits an account: the fuller one, the weekly one on a tie (it stays full longest). */
+function tighterWindow(r: Reading): { pct: number; resetsAt: Date | null } {
+  const five = r.fiveHourPct === null ? null : { pct: r.fiveHourPct, resetsAt: r.fiveHourResetsAt }
+  const week = r.sevenDayPct === null ? null : { pct: r.sevenDayPct, resetsAt: r.sevenDayResetsAt }
+  if (five === null) return week!
+  if (week === null) return five
+  return five.pct > week.pct ? five : week
 }
 
-function windowItem(args: {
-  label: string
-  pct: number
-  resetsAt: Date | null
-  hint: string | undefined
-  now: number
-}): StatItem {
-  const item: StatItem = {
-    label: args.label,
-    value: args.pct,
-    unit: '%',
-    tone: toneFor(args.pct),
-    meter: args.pct / 100,
+function meterCell(pct: number | null, absent: string): MeterCell {
+  return pct === null ? { text: absent } : { value: pct / 100, text: `${pct} %` }
+}
+
+function ageNote(ageMs: number): string {
+  const minutes = Math.round(ageMs / 60_000)
+  return minutes < 120
+    ? `vor ${minutes} min gemessen`
+    : `vor ${Math.round(minutes / 60)} h gemessen`
+}
+
+function meterRow(r: Reading, now: number): MeterRow {
+  const tighter = tighterWindow(r)
+  const row: MeterRow = {
+    label: r.account,
+    tone: toneFor(tighter.pct),
+    cells: [
+      meterCell(r.fiveHourPct, 'kein 5-Std.-Limit'),
+      meterCell(r.sevenDayPct, 'kein Wochenlimit'),
+    ],
   }
-  if (args.hint) item.hint = args.hint
+  const age = now - r.sampledAt.getTime()
+  if (age > STALE_READING_MS) row.note = ageNote(age)
   // A reset time in the past belongs to a window that has rolled over since the reading: it would only mislead.
-  if (args.resetsAt && args.resetsAt.getTime() > args.now) {
-    item.time = args.resetsAt.toISOString()
-    item.timeLabel = 'resets'
-  }
-  return item
+  if (tighter.resetsAt && tighter.resetsAt.getTime() > now)
+    row.time = tighter.resetsAt.toISOString()
+  return row
 }
 
 /** The pin for these readings, or null when no account has a reading. Pure: the clock is a parameter. */
@@ -109,57 +126,37 @@ export function buildPinBody(args: {
     .toSorted((a, b) => a.account.localeCompare(b.account))
   if (readings.length === 0) return null
 
-  const blocks: unknown[] = readings.map((r) => {
-    const age = now - r.sampledAt.getTime()
-    const hint = age > STALE_READING_MS ? ageHint(age) : undefined
-    const items: StatItem[] = []
-    if (r.fiveHourPct !== null)
-      items.push(
-        windowItem({
-          label: '5-hour window',
-          pct: r.fiveHourPct,
-          resetsAt: r.fiveHourResetsAt,
-          hint,
-          now,
-        }),
-      )
-    if (r.sevenDayPct !== null)
-      items.push(
-        windowItem({
-          label: 'Weekly window',
-          pct: r.sevenDayPct,
-          resetsAt: r.sevenDayResetsAt,
-          hint,
-          now,
-        }),
-      )
-    return { type: 'stat', title: r.account, items }
-  })
+  const rows = readings.map((r) => meterRow(r, now))
+  const timed = rows.some((row) => row.time !== undefined)
+  const blocks: unknown[] = [
+    { type: 'meters', columns: timed ? [...METER_COLUMNS, TIME_COLUMN] : METER_COLUMNS, rows },
+  ]
 
-  const plotted = args.weekly.series.filter((s) => s.values.some((v) => v !== null))
-  if (plotted.length > 0)
+  // Each series keeps its row's place and tone: the rows are the legend.
+  const series = rows.flatMap((row) => {
+    const weekly = args.weekly.series.find((s) => s.name === row.label)
+    if (!weekly || weekly.values.every((v) => v === null)) return []
+    return [{ name: row.label, tone: row.tone, values: weekly.values }]
+  })
+  // Iris takes at most 8 series per chart (contracts/schema/artifacts.show-spec.json).
+  if (series.length > 0)
     blocks.push({
       type: 'chart',
       kind: 'line',
-      title: `Weekly window, last ${CHART_DAYS} days`,
+      xKind: 'time',
       x: args.weekly.x,
-      // Iris takes at most 8 series per chart (contracts/schema/artifacts.show-spec.json).
-      series: plotted.slice(0, 8),
+      series: series.slice(0, 8),
       unit: '%',
     })
 
   // The tightest window decides how much room an account has.
   const tightest = readings
-    .map((r) => ({ account: r.account, used: Math.max(r.fiveHourPct ?? 0, r.sevenDayPct ?? 0) }))
+    .map((r) => ({ account: r.account, used: tighterWindow(r).pct }))
     .toSorted((a, b) => a.used - b.used)[0]!
   return {
-    title: 'Claude usage',
+    title: 'Claude-Nutzung',
     from: 'usage-tracker',
-    summary:
-      `${tightest.account} has the most room: ${tightest.used} % of its tightest window used`.slice(
-        0,
-        SUMMARY_MAX,
-      ),
+    summary: `${tightest.account} hat am meisten Luft`.slice(0, SUMMARY_MAX),
     tone: toneFor(tightest.used),
     content: { type: 'board', blocks },
     staleAfter: PIN_STALE_AFTER_S,
@@ -188,8 +185,6 @@ export async function loadReadings(sql: SQL, now: number): Promise<Reading[]> {
   }))
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
 /** The last weekly percent of each 6-hour bucket of the last 7 days, per account in `accounts`. */
 export async function loadWeeklySeries(
   sql: SQL,
@@ -213,14 +208,13 @@ export async function loadWeeklySeries(
     byAccount.set(name, buckets)
   }
   return {
-    x: starts.map((t) => {
-      const d = new Date(t)
-      return `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}h`
-    }),
-    series: accounts.toSorted().map((name) => ({
-      name,
-      values: starts.map((t) => byAccount.get(name)?.get(t) ?? null),
-    })),
+    x: starts.map((t) => new Date(t).toISOString()),
+    series: accounts
+      .toSorted((a, b) => a.localeCompare(b))
+      .map((name) => ({
+        name,
+        values: starts.map((t) => byAccount.get(name)?.get(t) ?? null),
+      })),
   }
 }
 

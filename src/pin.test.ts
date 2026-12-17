@@ -31,24 +31,24 @@ const reading = (account: string, over: Partial<Reading> = {}): Reading => ({
 
 const noWeekly: WeeklySeries = { x: [], series: [] }
 
-interface Stat {
-  type: 'stat'
-  title: string
-  items: Array<{
+interface Meters {
+  type: 'meters'
+  columns?: string[]
+  rows: Array<{
     label: string
-    value: number
-    unit: string
     tone: string
-    meter: number
-    hint?: string
+    cells: Array<{ value?: number; text: string }>
+    note?: string
     time?: string
-    timeLabel?: string
   }>
 }
 
-function stats(readings: Reading[], now = NOW): Stat[] {
-  const body = buildPinBody({ readings, weekly: noWeekly, now })
-  return (body?.content.blocks ?? []).filter((b): b is Stat => (b as Stat).type === 'stat')
+const bodyOf = (readings: Reading[], weekly: WeeklySeries = noWeekly, now = NOW) =>
+  buildPinBody({ readings, weekly, now })!
+
+function meters(readings: Reading[], now = NOW): Meters {
+  const blocks = bodyOf(readings, noWeekly, now).content.blocks as Array<{ type: string }>
+  return blocks.find((b): b is Meters => b.type === 'meters')!
 }
 
 describe('thresholds', () => {
@@ -62,117 +62,165 @@ describe('thresholds', () => {
       'danger',
     ])
   })
+})
 
-  test('each window carries its own tone, meter, unit and reset time', () => {
-    const [stat] = stats([reading('me', { fiveHourPct: 91, sevenDayPct: 70 })])
-    expect(stat!.title).toBe('me')
-    expect(stat!.items).toEqual([
+describe('one row per account', () => {
+  test('one account is one row with its two meters and the reset of its tighter window', () => {
+    const block = meters([reading('me', { fiveHourPct: 91, sevenDayPct: 70 })])
+    expect(block.columns).toEqual(['5 Stunden', 'Woche', 'Frei in'])
+    expect(block.rows).toEqual([
       {
-        label: '5-hour window',
-        value: 91,
-        unit: '%',
+        label: 'me',
         tone: 'danger',
-        meter: 0.91,
+        cells: [
+          { value: 0.91, text: '91 %' },
+          { value: 0.7, text: '70 %' },
+        ],
         time: new Date(NOW + 3 * HOUR).toISOString(),
-        timeLabel: 'resets',
-      },
-      {
-        label: 'Weekly window',
-        value: 70,
-        unit: '%',
-        tone: 'warning',
-        meter: 0.7,
-        time: new Date(NOW + 48 * HOUR).toISOString(),
-        timeLabel: 'resets',
       },
     ])
   })
 
-  test('a reset time that has passed is left out', () => {
-    const [stat] = stats([reading('me', { fiveHourResetsAt: new Date(NOW - MIN) })])
-    expect(stat!.items[0]).not.toHaveProperty('time')
-    expect(stat!.items[1]).toHaveProperty('time')
+  test('three accounts, one row each, in id order', () => {
+    const block = meters([reading('me2'), reading('iu'), reading('me')])
+    expect(block.rows.map((r) => r.label)).toEqual(['iu', 'me', 'me2'])
+  })
+
+  test('five accounts, one row each with two cells', () => {
+    const block = meters(['e', 'b', 'd', 'a', 'c'].map((name) => reading(name)))
+    expect(block.rows.map((r) => r.label)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(block.rows.every((r) => r.cells.length === 2)).toBe(true)
   })
 })
 
-describe('a missing 5-hour window', () => {
-  test('the account shows the week alone', () => {
-    const [stat] = stats([reading('iu', { fiveHourPct: null, fiveHourResetsAt: null })])
-    expect(stat!.items.map((i) => i.label)).toEqual(['Weekly window'])
+describe('the meters', () => {
+  test('a row takes the tone and the reset time of its tighter window', () => {
+    const [fiveTight, weekTight] = meters([
+      reading('a', { fiveHourPct: 91, sevenDayPct: 70 }),
+      reading('b', { fiveHourPct: 10, sevenDayPct: 70 }),
+    ]).rows
+    expect(fiveTight).toMatchObject({
+      tone: 'danger',
+      time: new Date(NOW + 3 * HOUR).toISOString(),
+    })
+    expect(weekTight).toMatchObject({
+      tone: 'warning',
+      time: new Date(NOW + 48 * HOUR).toISOString(),
+    })
+  })
+
+  test('a reset time that has passed is left out, and the time column goes when no row has one', () => {
+    const block = meters([
+      reading('me', { fiveHourPct: 91, sevenDayPct: 70, fiveHourResetsAt: new Date(NOW - MIN) }),
+    ])
+    expect(block.rows[0]).not.toHaveProperty('time')
+    expect(block.columns).toEqual(['5 Stunden', 'Woche'])
+  })
+
+  test('a row without a time sits beside a timed row under the same head', () => {
+    const block = meters([
+      reading('a', { fiveHourPct: 91, sevenDayPct: 70, fiveHourResetsAt: new Date(NOW - MIN) }),
+      reading('b'),
+    ])
+    expect(block.columns).toEqual(['5 Stunden', 'Woche', 'Frei in'])
+    expect(block.rows.map((r) => r.cells.length)).toEqual([2, 2])
+    expect(block.rows[0]).not.toHaveProperty('time')
+  })
+})
+
+describe('a missing window', () => {
+  test('no 5-hour window: its cell says so and the week decides the row', () => {
+    const [row] = meters([
+      reading('iu', { fiveHourPct: null, fiveHourResetsAt: null, sevenDayPct: 12 }),
+    ]).rows
+    expect(row).toEqual({
+      label: 'iu',
+      tone: 'success',
+      cells: [{ text: 'kein 5-Std.-Limit' }, { value: 0.12, text: '12 %' }],
+      time: new Date(NOW + 48 * HOUR).toISOString(),
+    })
+  })
+
+  test('no weekly window: its cell says so and the 5 hours decide the row', () => {
+    const [row] = meters([
+      reading('me', { fiveHourPct: 40, sevenDayPct: null, sevenDayResetsAt: null }),
+    ]).rows
+    expect(row!.cells).toEqual([{ value: 0.4, text: '40 %' }, { text: 'kein Wochenlimit' }])
   })
 
   test('an account with no reading at all is left out, and no readings is no pin', () => {
     const empty = reading('gone', { fiveHourPct: null, sevenDayPct: null })
-    expect(stats([empty, reading('me')]).map((s) => s.title)).toEqual(['me'])
+    expect(meters([empty, reading('me')]).rows.map((r) => r.label)).toEqual(['me'])
     expect(buildPinBody({ readings: [empty], weekly: noWeekly, now: NOW })).toBeNull()
   })
 })
 
 describe('a stale reading', () => {
-  test('older than 30 minutes says so on both windows; a fresh one says nothing', () => {
-    const [old, fresh] = stats([
+  test('older than 30 minutes is noted; a fresh one is not', () => {
+    const block = meters([
       reading('a', { sampledAt: new Date(NOW - 31 * MIN) }),
       reading('b', { sampledAt: new Date(NOW - 30 * MIN) }),
     ])
-    expect(old!.items.map((i) => i.hint)).toEqual(['reading 31 min old', 'reading 31 min old'])
-    expect(fresh!.items.every((i) => i.hint === undefined)).toBe(true)
+    expect(block.rows[0]!.note).toBe('vor 31 min gemessen')
+    expect(block.rows[1]).not.toHaveProperty('note')
   })
 
   test('hours past two', () => {
-    const [stat] = stats([reading('a', { sampledAt: new Date(NOW - 5 * HOUR) })])
-    expect(stat!.items[0]!.hint).toBe('reading 5 h old')
+    const [row] = meters([reading('a', { sampledAt: new Date(NOW - 5 * HOUR) })]).rows
+    expect(row!.note).toBe('vor 5 h gemessen')
   })
 })
 
 describe('the card', () => {
-  const body = buildPinBody({
-    readings: [
+  const body = bodyOf(
+    [
       reading('me', { fiveHourPct: 95, sevenDayPct: 30 }),
       reading('iu', { fiveHourPct: null, sevenDayPct: 12 }),
       reading('me2', { fiveHourPct: 5, sevenDayPct: 55 }),
     ],
-    weekly: {
-      x: ['12-16 18h', '12-17 00h'],
+    {
+      x: ['2026-12-16T18:00:00.000Z', '2026-12-17T00:00:00.000Z'],
       series: [
         { name: 'iu', values: [10, 12] },
-        { name: 'me', values: [null, null] },
+        { name: 'me', values: [null, 80] },
         { name: 'me2', values: [50, null] },
       ],
     },
-    now: NOW,
-  })!
+  )
 
   test('the summary names the account with the most room, by its tightest window', () => {
-    expect(body.summary).toBe('iu has the most room: 12 % of its tightest window used')
+    expect(body.summary).toBe('iu hat am meisten Luft')
     expect(body.tone).toBe('success')
   })
 
   test('title, sender, staleness and limits Iris enforces', () => {
-    expect(body.title).toBe('Claude usage')
+    expect(body.title).toBe('Claude-Nutzung')
     expect(body.from).toBe('usage-tracker')
     expect(body.staleAfter).toBe(2700)
     expect(body.summary.length).toBeLessThanOrEqual(120)
     expect(body.title.length).toBeLessThanOrEqual(60)
   })
 
-  test('one stat block per account in id order, then a line chart of the weekly percent without empty series', () => {
-    const blocks = body.content.blocks as Array<{
-      type: string
-      title?: string
-      series?: unknown[]
-    }>
-    expect(blocks.map((b) => b.type)).toEqual(['stat', 'stat', 'stat', 'chart'])
-    expect(blocks.slice(0, 3).map((b) => b.title)).toEqual(['iu', 'me', 'me2'])
-    expect(blocks[3]).toMatchObject({ kind: 'line', unit: '%', x: ['12-16 18h', '12-17 00h'] })
-    expect(blocks[3]!.series).toEqual([
-      { name: 'iu', values: [10, 12] },
-      { name: 'me2', values: [50, null] },
-    ])
+  test('one meters block, then a time-axis line chart whose series take their row tone, in row order', () => {
+    const blocks = body.content.blocks as Array<Record<string, unknown>>
+    expect(blocks.map((b) => b.type)).toEqual(['meters', 'chart'])
+    expect(blocks[1]).toEqual({
+      type: 'chart',
+      kind: 'line',
+      xKind: 'time',
+      unit: '%',
+      x: ['2026-12-16T18:00:00.000Z', '2026-12-17T00:00:00.000Z'],
+      series: [
+        { name: 'iu', tone: 'success', values: [10, 12] },
+        { name: 'me', tone: 'danger', values: [null, 80] },
+        { name: 'me2', tone: 'success', values: [50, null] },
+      ],
+    })
   })
 
   test('no chart when no weekly sample exists', () => {
-    const plain = buildPinBody({ readings: [reading('me')], weekly: noWeekly, now: NOW })!
-    expect((plain.content.blocks as Array<{ type: string }>).map((b) => b.type)).toEqual(['stat'])
+    const plain = bodyOf([reading('me')])
+    expect((plain.content.blocks as Array<{ type: string }>).map((b) => b.type)).toEqual(['meters'])
   })
 
   test('the card never names an e-mail address', () => {
@@ -222,8 +270,8 @@ describePg('pin (Postgres)', () => {
     await sample('me', NOW - 20 * HOUR, 5, 30) // 16:00 the day before
     const weekly = await loadWeeklySeries(sql, ['me'], NOW)
     expect(weekly.x).toHaveLength(28)
-    expect(weekly.x.at(-1)).toBe('12-17 12h')
-    expect(weekly.x[0]).toBe('12-10 18h')
+    expect(weekly.x.at(-1)).toBe('2026-12-17T12:00:00.000Z')
+    expect(weekly.x[0]).toBe('2026-12-10T18:00:00.000Z')
     const values = weekly.series[0]!.values
     expect(values).toHaveLength(28)
     expect(values.at(-2)).toBe(44)
@@ -235,7 +283,7 @@ describePg('pin (Postgres)', () => {
   test('the built pin reads the table', async () => {
     await sample('me', NOW - MIN, 80, 60)
     const body = await buildPin(sql, NOW)
-    expect(body?.summary).toBe('me has the most room: 80 % of its tightest window used')
+    expect(body?.summary).toBe('me hat am meisten Luft')
     expect(body?.tone).toBe('warning')
     expect(await buildPin(await db.reset(), NOW)).toBeNull()
   })
