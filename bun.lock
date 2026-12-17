@@ -14,7 +14,7 @@
         "@opentelemetry/sdk-logs": "3.1.2",
         "@opentelemetry/sdk-metrics": "3.1.2",
         "@opentelemetry/sdk-trace": "3.1.2",
-        "basalt-server": "3.4.0",
+        "basalt-server": "3.4.1",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -189,7 +189,7 @@
 
     "basalt-config": ["basalt-config@1.1.2", "", {}, "sha512-SOgZ8aC2Z2Xz+UcDrgkPbe6NFfP4i/jUVvpO9zyv8Ip7LutCU3zxmACge77NR+n/wGovsgKolqnRxH6XPbHTFg=="],
 
-    "basalt-server": ["basalt-server@3.4.0", "", { "dependencies": { "@opentelemetry/api": "1.10.0" }, "peerDependencies": { "@effect/opentelemetry": "4.2.0", "@effect/sql-pg": "4.2.0", "@elysia/openapi": "2.0.0-rc.1", "@opentelemetry/context-async-hooks": "3.1.2", "@opentelemetry/core": "3.1.2", "@opentelemetry/exporter-logs-otlp-proto": "0.302.0", "@opentelemetry/exporter-metrics-otlp-proto": "0.302.0", "@opentelemetry/exporter-trace-otlp-proto": "0.302.0", "@opentelemetry/resources": "3.1.2", "@opentelemetry/sdk-logs": "3.1.2", "@opentelemetry/sdk-metrics": "3.1.2", "@opentelemetry/sdk-trace": "3.1.2", "basalt-config": "^1.1.1", "drizzle-orm": "1.0.0-rc.6", "effect": "4.2.0", "elysia": "2.0.0-rc.5", "typebox": "1.4.7" }, "optionalPeers": ["@effect/opentelemetry", "@effect/sql-pg", "@elysia/openapi", "@opentelemetry/context-async-hooks", "@opentelemetry/core", "@opentelemetry/exporter-logs-otlp-proto", "@opentelemetry/exporter-metrics-otlp-proto", "@opentelemetry/exporter-trace-otlp-proto", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace", "drizzle-orm", "effect", "elysia", "typebox"], "bin": { "basalt-server": "src/cli.ts" } }, "sha512-qdbhO8ZWdaYwywtudd7wyLtvZzD/LrIzBlkQRx8fm057nbbsO8tjFE2rEqljUSf96OcTZgVPKg02xmKC4nhK0Q=="],
+    "basalt-server": ["basalt-server@3.4.1", "", { "dependencies": { "@opentelemetry/api": "1.10.0" }, "peerDependencies": { "@effect/opentelemetry": "4.2.0", "@effect/sql-pg": "4.2.0", "@elysia/openapi": "2.0.0-rc.1", "@opentelemetry/context-async-hooks": "3.1.2", "@opentelemetry/core": "3.1.2", "@opentelemetry/exporter-logs-otlp-proto": "0.302.0", "@opentelemetry/exporter-metrics-otlp-proto": "0.302.0", "@opentelemetry/exporter-trace-otlp-proto": "0.302.0", "@opentelemetry/resources": "3.1.2", "@opentelemetry/sdk-logs": "3.1.2", "@opentelemetry/sdk-metrics": "3.1.2", "@opentelemetry/sdk-trace": "3.1.2", "basalt-config": "^1.1.1", "drizzle-orm": "1.0.0-rc.6", "effect": "4.2.0", "elysia": "2.0.0-rc.5", "typebox": "1.4.7" }, "optionalPeers": ["@effect/opentelemetry", "@effect/sql-pg", "@elysia/openapi", "@opentelemetry/context-async-hooks", "@opentelemetry/core", "@opentelemetry/exporter-logs-otlp-proto", "@opentelemetry/exporter-metrics-otlp-proto", "@opentelemetry/exporter-trace-otlp-proto", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace", "drizzle-orm", "effect", "elysia", "typebox"], "bin": { "basalt-server": "src/cli.ts" } }, "sha512-2XYh1TWYJ6R512ly2LGxfcn+Tv00sAo+rBqt05nL6S6mTasCNCk7UxvKGB0KHloQUYbnS3HtNJoCB2FHNNnklg=="],
 
     "bun-types": ["bun-types@1.4.4", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ=="],
 
