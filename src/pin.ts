@@ -1,4 +1,5 @@
 import type { SQL } from 'bun'
+import { resolveSecret } from './credit/index.ts'
 import { log } from './log.ts'
 
 // The "claude-usage" pin in Iris: one board with the Max windows of every enabled account, PUT after each ingest.
@@ -20,9 +21,8 @@ const BUCKETS = (CHART_DAYS * 24 * 3_600_000) / BUCKET_MS
 
 const IRIS_URL_REF = 'op://mini/iris/notify-url'
 const IRIS_TOKEN_REF = 'op://mini/iris/agent-notify-token'
-/** A hang guard on one HTTP call and on one secrets-run read, not a time budget. */
+/** A hang guard on one HTTP call, not a time budget. */
 const REQUEST_TIMEOUT_MS = 30_000
-const SECRET_TIMEOUT_MS = 60_000
 const SUMMARY_MAX = 120
 
 export type Tone = 'success' | 'warning' | 'danger'
@@ -143,6 +143,7 @@ export function buildPinBody(args: {
       kind: 'line',
       title: `Weekly window, last ${CHART_DAYS} days`,
       x: args.weekly.x,
+      // Iris takes at most 8 series per chart (contracts/schema/artifacts.show-spec.json).
       series: plotted.slice(0, 8),
       unit: '%',
     })
@@ -167,7 +168,7 @@ export function buildPinBody(args: {
 
 const dateOrNull = (v: unknown): Date | null => (v == null ? null : new Date(v as string | Date))
 
-/** The newest sample of every account still being sampled. */
+/** The newest sample that holds a percentage, of every account still being sampled (a failed read stores none). */
 export async function loadReadings(sql: SQL, now: number): Promise<Reading[]> {
   const since = new Date(now - ACTIVE_WITHIN_MS).toISOString()
   const rows = await sql`
@@ -175,6 +176,7 @@ export async function loadReadings(sql: SQL, now: number): Promise<Reading[]> {
            seven_day_resets_at
     FROM usage.quota_samples
     WHERE sampled_at >= ${since}::timestamptz
+      AND (five_hour_pct IS NOT NULL OR seven_day_pct IS NOT NULL)
     ORDER BY account, sampled_at DESC`
   return rows.map((r: Record<string, unknown>) => ({
     account: String(r.account),
@@ -242,22 +244,11 @@ export interface PinOptions {
   now?: () => number
 }
 
-/** `secrets-run read <ref>` (never `op`: it hangs on a headless Mac); throws when it does not resolve. */
+/** A secret through the shared `secrets-run` reader; a ref it cannot resolve (or a placeholder) throws. */
 async function readSecret(ref: string): Promise<string> {
-  const proc = Bun.spawn(['secrets-run', 'read', ref], {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: SECRET_TIMEOUT_MS,
-  })
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ])
-  if (code !== 0 || !out.trim())
-    throw new Error(`secrets-run read ${ref} exited ${code}: ${err.trim().slice(0, 200)}`)
-  return out.trim()
+  const value = await resolveSecret(ref)
+  if (value === null) throw new Error(`secrets-run read ${ref} did not resolve`)
+  return value
 }
 
 export type PinOutcome = 'put' | 'skipped'

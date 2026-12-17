@@ -204,6 +204,7 @@ describePg('pin (Postgres)', () => {
     await sample('me', NOW - 3 * HOUR, 10, 20)
     await sample('me', NOW - 5 * MIN, 30, 25)
     await sample('iu', NOW - 5 * MIN, null, 7, null)
+    await sample('iu', NOW - MIN, null, null, null) // a failed read holds no percentage
     await sample('old', NOW - 30 * HOUR, 90, 90)
     const readings = await loadReadings(sql, NOW)
     expect(readings.map((r) => [r.account, r.fiveHourPct, r.sevenDayPct])).toEqual([
