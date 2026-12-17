@@ -381,8 +381,8 @@ Counts per session are derived by a view, never stored on `sessions` or `records
 the record that carries it" is met by `session_signals` (the session) and the event's `ts` (which record it sits between).
 
 `session_events`: `PK (source, event_id)`, `source_session_id` (the `sessions` key, `<session>:<agent>` for a subagent, via
-`eventSessionKey`), `kind` (`compaction` | `skill` | `tool`), `ts`, `name` (skill: the skill; tool: the tool), `size_chars` (skill), `detail jsonb`
-(compaction: `{trigger, preTokens, postTokens, durationMs}`), `ingested_at`. Indexes `(source, source_session_id)` and
+`eventSessionKey`), `kind` (`compaction` | `skill` | `tool`), `ts`, `name` (skill: the skill; tool: the tool), `size_chars` (skill: injected text; tool: result text), `detail jsonb`
+(compaction: `{trigger, preTokens, postTokens, durationMs}`; tool: `{outcome, kind}`), `ingested_at`. Indexes `(source, source_session_id)` and
 `(kind, ts)`. No FK to `sessions`: an event can be written before its session's first record. `event_id` is the boundary
 line's `uuid`, the Skill `tool_use` id, or `tool:<tool_use id>` for a tool call.
 
