@@ -103,6 +103,12 @@ describePg('usage.session_signals and usage.lane_signals', () => {
     await event('codex', 'tool:x2', 'sA', 'tool', T('30', '12:00:00'), null)
     // a day with tool events and nothing else: it must add no lane_signals row
     await event('claude-code', 'tool:e1', 'sE', 'tool', '2026-11-01T09:00:00Z', null)
+    // result halves (detail + size) on three of the tool events; the others have none yet
+    await sql`UPDATE usage.session_events SET size_chars = 10, detail = '{"outcome":"ok"}', name = 'Read' WHERE event_id = 'tool:t1'`
+    await sql`UPDATE usage.session_events SET size_chars = 5, detail = '{"outcome":"error","kind":"timeout"}', name = 'Bash' WHERE event_id = 'tool:t2'`
+    await sql`UPDATE usage.session_events SET size_chars = 0, detail = '{"outcome":"ok"}', name = 'Bash' WHERE event_id = 'tool:e1'`
+    // a compaction's detail has no outcome and a skill's size is no tool result: neither is in the view
+    await sql`UPDATE usage.session_events SET detail = '{"trigger":"auto"}' WHERE event_id = 'cb1'`
   })
 
   const sessionRow = async (key: string) => {
@@ -190,6 +196,28 @@ describePg('usage.session_signals and usage.lane_signals', () => {
     expect(i30?.cache_hit_ratio).toBeCloseTo(500 / 1040, 12)
     expect(i30?.cache_hit_ratio).not.toBeCloseTo(0.6, 2)
     expect(m.get('subagent 2026-10-30')?.cache_hit_ratio).toBeCloseTo(0.8, 12)
+  })
+
+  test('tool_outcomes lists the tool events that have a result half, with their session attributes', async () => {
+    const rows =
+      await sql`SELECT session_id, source, lane, repo, name, outcome, error_kind, size_chars
+                           FROM usage.tool_outcomes ORDER BY ts`
+    expect(
+      rows.map((r: Record<string, unknown>) => [
+        Number(r.session_id),
+        r.source,
+        r.lane,
+        r.name,
+        r.outcome,
+        r.error_kind,
+        r.size_chars,
+      ]),
+    ).toEqual([
+      [ids.sA as number, 'claude-code', 'interactive', 'Read', 'ok', null, 10],
+      [ids.sA as number, 'claude-code', 'interactive', 'Bash', 'error', 'timeout', 5],
+      [ids.sE as number, 'claude-code', 'other', 'Bash', 'ok', null, 0],
+    ])
+    expect(rows[0]?.repo).toBe('usage-tracker')
   })
 
   test('lane_signals counts events for the lane of their session, and an events-only lane/day still appears', async () => {

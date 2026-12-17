@@ -60,6 +60,7 @@ describePg('pg migrations', () => {
       'session_repo',
       'session_signals',
       'sessions',
+      'tool_outcomes',
       'window_attribution',
       'window_intervals',
       'window_quiet_intervals',

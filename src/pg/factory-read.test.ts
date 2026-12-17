@@ -40,6 +40,9 @@ describePg('migration 0022 factory read grant', () => {
     // 0024 added the per-session signals view (tool calls); the tables behind it stay closed
     expect(await can('SELECT', 'usage.session_signals')).toBe(true)
     expect(await can('INSERT', 'usage.session_signals')).toBe(false)
+    // 0032 added the tool outcomes view; session_events stays closed
+    expect(await can('SELECT', 'usage.tool_outcomes')).toBe(true)
+    expect(await can('INSERT', 'usage.tool_outcomes')).toBe(false)
     expect(await can('SELECT', 'usage.session_events')).toBe(false)
     expect(await can('SELECT', 'usage.records')).toBe(false)
     expect(await can('SELECT', 'usage.session_env')).toBe(false)

@@ -117,11 +117,11 @@ export interface SessionEvent {
   kind: 'compaction' | 'skill' | 'tool'
   /** ISO 8601 UTC. */
   ts: string
-  /** Skill: the skill's name; tool: the tool's name. */
+  /** Skill: the skill's name; tool: the tool's name (set by the call's half only). */
   name?: string
-  /** Skill: characters of the injected skill text. */
+  /** Skill: characters of the injected skill text; tool: characters of the call's result text (the result's half). */
   sizeChars?: number
-  /** Compaction: trigger, preTokens, postTokens, durationMs. */
+  /** Compaction: trigger, preTokens, postTokens, durationMs; tool: `{ outcome: 'ok' }` or `{ outcome: 'error', kind }` (the result's half). */
   detail?: Record<string, unknown>
 }
 

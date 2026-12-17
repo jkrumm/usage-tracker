@@ -442,9 +442,37 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
 const COMPACTION_MARK = '"compact_boundary"'
 const TOOL_USE_MARK = '"tool_use"' // a Skill call is a tool_use too; not '"name":"Skill"': that would depend on the JSON spacing
 const SKILL_TEXT_MARK = 'Base directory for this skill'
+const TOOL_RESULT_MARK = '"tool_result"'
 // An event ts outside this range is garbage (Postgres also rejects year 0): the line is no event, the batch is never failed by it.
 const EVENT_TS_MIN = Date.UTC(2000, 0, 1)
 const EVENT_TS_MAX = Date.UTC(2200, 0, 1)
+
+// Tool-error kinds, first match wins; anything unmatched is 'other'. The same table as the weekly retro's
+// (software-factory apps/cli/src/retro-transcripts.ts), so the two count a failure alike.
+const TOOL_ERROR_KINDS: readonly (readonly [string, RegExp])[] = [
+  ['blocked sleep', /Blocked: sleep\b/],
+  [
+    'hook denied',
+    /hook error|hook denied|denied by (a )?hook|permission (to use|denied)|doesn't want to proceed/i,
+  ],
+  [
+    'file not read yet / not found',
+    /File has not been read yet|No such file or directory|File does not exist|ENOENT/i,
+  ],
+  [
+    'edit string not found',
+    /String to replace not found|old_string|Could not find oldString|found \d+ matches/i,
+  ],
+  ['input validation', /InputValidationError|tool_use_error/],
+  ['timeout', /timed out|timeout/i],
+  ['command exit non-zero', /^Exit code \d+/],
+]
+const OTHER_TOOL_ERROR = 'other'
+
+/** The kind of a failed tool call from its result text; the text itself is never kept. */
+function toolErrorKind(text: string): string {
+  return TOOL_ERROR_KINDS.find(([, re]) => re.test(text))?.[0] ?? OTHER_TOOL_ERROR
+}
 
 /** The text of a message's content: a bare string, or the text blocks concatenated. */
 function messageText(content: unknown): string {
@@ -461,14 +489,16 @@ function messageText(content: unknown): string {
  * The session events of one transcript line (usually none): a compaction boundary, a tool call (`tool` event: the tool's
  * name only, never its input), a Skill tool call (also a `skill` event: the skill's name only, never its `args`: free text)
  * or the injected skill text (size only, keyed by the call's id). A skill the user invoked by slash command has no call
- * to key on.
+ * to key on. A `tool_result` block is the second half of its call's `tool` event: the result's length and its outcome
+ * (`ok`, or `error` with a kind), never the result text.
  */
 function parseEvents(line: string): SessionEvent[] {
   if (!line) return []
   const compaction = line.includes(COMPACTION_MARK)
   const call = line.includes(TOOL_USE_MARK)
   const text = line.includes(SKILL_TEXT_MARK)
-  if (!compaction && !call && !text) return []
+  const result = line.includes(TOOL_RESULT_MARK)
+  if (!compaction && !call && !text && !result) return []
   let obj: AssistantLine
   try {
     obj = JSON.parse(line) as AssistantLine
@@ -517,6 +547,30 @@ function parseEvents(line: string): SessionEvent[] {
       out.push({ ...base, eventId: block.id, kind: 'skill', name })
     }
     return out
+  }
+
+  if (result && obj.type === 'user' && Array.isArray(obj.message?.content)) {
+    const out: SessionEvent[] = []
+    for (const block of obj.message.content as {
+      type?: string
+      tool_use_id?: string
+      is_error?: boolean
+      content?: unknown
+    }[]) {
+      if (block?.type !== 'tool_result' || !block.tool_use_id) continue
+      const body = messageText(block.content)
+      out.push({
+        ...base,
+        eventId: `tool:${block.tool_use_id}`,
+        kind: 'tool',
+        sizeChars: body.length,
+        detail:
+          block.is_error === true
+            ? { outcome: 'error', kind: toolErrorKind(body) }
+            : { outcome: 'ok' },
+      })
+    }
+    if (out.length > 0) return out
   }
 
   if (text && obj.type === 'user' && obj.isMeta && obj.sourceToolUseID) {

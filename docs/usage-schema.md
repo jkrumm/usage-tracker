@@ -46,7 +46,7 @@ All names lower_snake, times `timestamptz`, money and rates `numeric`, raw paylo
 | `schema_migrations` | applied files | `version` |
 
 **Readers outside this repo.** The software-factory's `factory` role has `USAGE` on the schema and `SELECT` on `sessions`, `records_unique`,
-`session_window_share` (migration 0022) and `session_signals` (0024: per-session tool calls, compactions, skill loads; the view runs with its owner's rights, `session_events` stays closed) only (both migrations guarded on the role existing: a host migrated before the role exists gets nothing and needs a new migration repeating the grant; no default privileges, no writes). A migration that `DROP`s and
+`session_window_share` (migration 0022) and `session_signals` (0024: per-session tool calls, compactions, skill loads; the view runs with its owner's rights, `session_events` stays closed) and `tool_outcomes` (0032: one row per tool call with a result, see Session events) only (those migrations guarded on the role existing: a host migrated before the role exists gets nothing and needs a new migration repeating the grant; no default privileges, no writes). A migration that `DROP`s and
 recreates one of those relations must repeat the grant (0023 did, for the stored `session_window_share`); `CREATE OR REPLACE VIEW` keeps it.
 
 ### records
@@ -398,6 +398,13 @@ line's `uuid`, the Skill `tool_use` id, or `tool:<tool_use id>` for a tool call.
   `name` = the tool's name (`Read`, `Bash`, `mcp__...`), never its input. A subagent's calls sit in its own session
   (`<session>:<agent>`). Volume: by far the most numerous kind; the views filter by `kind`, and `lane_signals` skips tool
   events in its scan. A block without an id is not counted. History before 0024 has none until `make backfill-events`.
+- tool result (`0032_tool_outcomes.sql`): a `tool_result` block of a `user` line (keyed by its `tool_use_id`) is the second half of the
+  call's `tool` event: `size_chars` = characters of the result text (a string, or its text blocks joined; images count 0) and
+  `detail` = `{outcome: 'ok'}`, or `{outcome: 'error', kind}` when the block has `is_error: true`. `kind` is one of the weekly retro's
+  own classes (`toolErrorKind`: blocked sleep, hook denied, file not read yet / not found, edit string not found, input
+  validation, timeout, command exit non-zero; first match wins; else `other`), copied from software-factory's
+  `retro-transcripts.ts`. `name` stays unset on this half. The result text is never stored. History before 0032 has no
+  outcome until `make backfill-events` (transcripts are deleted after 7 days). OpenCode and Codex have none.
 - The call and the size are two events with the same `event_id`; `upsertSessionEvents` (`src/pg/events.ts`) merges them
   on conflict (`name`, `size_chars`, `detail` take the present value, `ts` the earlier), in either order, so a size line in a
   later poll completes the row. A row is written only when a merged column differs, so a `--full` re-scan is a no-op and
@@ -410,6 +417,10 @@ line's `uuid`, the Skill `tool_use` id, or `tool:<tool_use id>` for a tool call.
   cache_write_1h)`, NULL when the denominator is 0; `compactions`, `skill_calls`, `skill_chars`, `tool_calls` (0, never NULL, when none;
   a call without a size adds a call and no chars; `tool_calls` counts every tool call of the session itself, a Skill call included, a subagent's in its own row). A subagent is a session of its own; a tree's figure is the sum over a
   session and its children.
+- `usage.tool_outcomes` (0032), one row per `tool` event whose result half arrived (`detail ? 'outcome'`): `session_id, source,
+  source_session_id, lane, repo, issue_id, ts, name, outcome` (`ok` | `error`), `error_kind` (NULL for ok), `size_chars`. A call
+  without a result yet (an interrupted session) is not listed. This is the factory role's reader of tool outcomes;
+  `session_events` itself stays closed to it.
 - `usage.lane_signals`, grain `(source, lane, day UTC)`: the same token sums and `cache_hit_ratio` recomputed from the sums
   (never an average of ratios) over the *records* by the record's own lane (a subagent request inside an interactive session
   counts for `subagent`), plus `compactions`, `skill_calls`, `skill_chars` of the events by the lane of their session and

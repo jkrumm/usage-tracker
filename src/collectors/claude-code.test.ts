@@ -985,7 +985,7 @@ describe('claude-code two-root collector', () => {
       ])
     })
 
-    test('every tool_use block is one tool event by name; a block without an id, a tool_result and the input are not', async () => {
+    test('every tool_use block is one tool event by name; a block without an id and the input are not', async () => {
       const toolLine = (ts: string, content: object[], extra: object = {}) => ({
         type: 'assistant',
         requestId: `req-${ts}`,
@@ -1022,12 +1022,6 @@ describe('claude-code two-root collector', () => {
               agentId: 'ag9',
             },
           ),
-          {
-            type: 'user',
-            sessionId: 'sess-6',
-            timestamp: '2026-10-30T11:00:02.000Z',
-            message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r', content: 'ok' }] },
-          },
         ),
       )
       setSyncOverrideForTest(async () => ({
@@ -1044,6 +1038,88 @@ describe('claude-code two-root collector', () => {
       ])
       expect(JSON.stringify(result.events)).not.toContain('secret')
       expect(JSON.stringify(result.events)).not.toContain('rm -rf')
+    })
+
+    test('a tool_result block is the second half of its call: result size, outcome and error kind, never the text', async () => {
+      const resultLine = (ts: string, content: object[], extra: object = {}) => ({
+        type: 'user',
+        sessionId: 'sess-7',
+        timestamp: ts,
+        message: { role: 'user', content },
+        ...extra,
+      })
+      writeFileSync(
+        join(localDir, 'sess-7.jsonl'),
+        jsonl(
+          resultLine('2026-10-30T12:00:01.000Z', [
+            { type: 'tool_result', tool_use_id: 'toolu_ok', content: 'secret file body' },
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_err',
+              is_error: true,
+              content: [
+                { type: 'text', text: 'Exit code 2\n' },
+                { type: 'image', source: { data: 'AAAA' } },
+                { type: 'text', text: 'boom' },
+              ],
+            },
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_edit',
+              is_error: true,
+              content: 'String to replace not found in file.',
+            },
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_odd',
+              is_error: true,
+              content: 'something else',
+            },
+            { type: 'tool_result', content: 'no id' },
+            { type: 'text', text: 'plain user text' },
+          ]),
+          resultLine(
+            '2026-10-30T12:00:02.000Z',
+            [{ type: 'tool_result', tool_use_id: 'toolu_sub', content: 'x' }],
+            {
+              isSidechain: true,
+              agentId: 'ag7',
+            },
+          ),
+        ),
+      )
+      setSyncOverrideForTest(async () => ({
+        ok: true,
+        logsOk: true,
+        codexOk: true,
+        usageJsonlOk: true,
+      }))
+      const result = await claudeCodeCollector.collect({ cursor: null, full: false, log })
+      expect(
+        result.events?.map((e) => [e.kind, e.eventId, e.agentId, e.name, e.sizeChars, e.detail]),
+      ).toEqual([
+        ['tool', 'tool:toolu_ok', undefined, undefined, 16, { outcome: 'ok' }],
+        [
+          'tool',
+          'tool:toolu_err',
+          undefined,
+          undefined,
+          16,
+          { outcome: 'error', kind: 'command exit non-zero' },
+        ],
+        [
+          'tool',
+          'tool:toolu_edit',
+          undefined,
+          undefined,
+          36,
+          { outcome: 'error', kind: 'edit string not found' },
+        ],
+        ['tool', 'tool:toolu_odd', undefined, undefined, 14, { outcome: 'error', kind: 'other' }],
+        ['tool', 'tool:toolu_sub', 'ag7', undefined, 1, { outcome: 'ok' }],
+      ])
+      expect(JSON.stringify(result.events)).not.toContain('secret')
+      expect(JSON.stringify(result.events)).not.toContain('boom')
     })
 
     test('a size line is emitted only when the message text itself is skill text', async () => {

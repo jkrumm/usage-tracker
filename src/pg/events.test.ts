@@ -69,6 +69,47 @@ describePg('usage.session_events writer', () => {
     ])
   })
 
+  test('a tool call and its result merge into one row with name, size and outcome, in either order', async () => {
+    const toolCall = call({ eventId: 'tool:toolu_1', kind: 'tool', name: 'Bash' })
+    const toolResult = (over: Partial<SessionEvent> = {}): SessionEvent => ({
+      eventId: 'tool:toolu_1',
+      sessionId: 's1',
+      kind: 'tool',
+      ts: '2026-10-30T10:00:03.000Z',
+      sizeChars: 42,
+      detail: { outcome: 'error', kind: 'timeout' },
+      ...over,
+    })
+    await upsertSessionEvents(sql, 'claude-code', [toolCall])
+    await upsertSessionEvents(sql, 'claude-code', [toolResult()])
+    // the result of a second call arrives before its call (another poll)
+    await upsertSessionEvents(sql, 'claude-code', [
+      toolResult({ eventId: 'tool:toolu_2', sizeChars: 0, detail: { outcome: 'ok' } }),
+    ])
+    await upsertSessionEvents(sql, 'claude-code', [
+      call({ eventId: 'tool:toolu_2', kind: 'tool', name: 'Read' }),
+    ])
+    const r = await rows()
+    expect(
+      r.map((x) => [
+        x.event_id,
+        x.name,
+        x.size_chars,
+        x.detail,
+        new Date(x.ts as string).toISOString(),
+      ]),
+    ).toEqual([
+      [
+        'tool:toolu_1',
+        'Bash',
+        42,
+        { outcome: 'error', kind: 'timeout' },
+        '2026-10-30T10:00:00.000Z',
+      ],
+      ['tool:toolu_2', 'Read', 0, { outcome: 'ok' }, '2026-10-30T10:00:00.000Z'],
+    ])
+  })
+
   test('halves inside one call merge too; a repeated batch is idempotent and ingested_at moves only on real change', async () => {
     const batch = [
       size(),
