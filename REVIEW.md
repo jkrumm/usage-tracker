@@ -5,7 +5,7 @@ sensitive:   [migrations/pg/**, src/pg/writer.ts, src/pg/migrate.ts, src/pg/stat
               src/prices/sync.ts, src/models.ts, src/iu-keys.ts, src/credit/**, src/reprice.ts,
               src/backfill.ts, scripts/backfill-argo.ts, scripts/restamp-claude-code.ts,
               launchd/*.sh]
-nits: 3
+nits: 1
 ---
 # REVIEW.md — usage-tracker
 
