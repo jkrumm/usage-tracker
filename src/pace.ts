@@ -8,6 +8,7 @@ import { IU_KEYS } from './iu-keys.ts'
 const DAY_MS = 86_400_000
 const MIN_CYCLE_DAYS = 3
 const KEY_WINDOW_DAYS = 30
+const BURN_DAYS = 7
 
 interface OpenCycle {
   account: string
@@ -34,7 +35,15 @@ export async function paceWarnings(sql: SQL, { now }: { now: number }): Promise<
   for (const c of cycles) {
     const elapsed = (now - c.startMs) / DAY_MS
     if (elapsed < MIN_CYCLE_DAYS) continue
-    const projection = (c.metered / elapsed) * ((c.endMs - c.startMs) / DAY_MS)
+    // What is spent plus the last 7 days' burn (the Admin API's platform_cost) over the days left: a cycle whose spend
+    // stopped projects to what it spent, not to its early mean.
+    const [row] = (await sql`
+      SELECT coalesce(sum(cost_usd), 0)::float8 AS burn7 FROM usage.platform_cost
+      WHERE account = ${c.account} AND day >= (${new Date(now - BURN_DAYS * DAY_MS).toISOString()}::timestamptz)::date`) as {
+      burn7: number
+    }[]
+    const projection =
+      c.metered + ((row?.burn7 ?? 0) / BURN_DAYS) * Math.max(0, (c.endMs - now) / DAY_MS)
     if (projection > c.grant)
       warnings.push(line(`credit ${c.account}`, c.metered, c.grant, projection))
   }

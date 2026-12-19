@@ -612,8 +612,8 @@ the cost-weighted window share, so an unpriced model silently gets none and the 
 and never changes the exit code: what to do about an overspent credit is the account picker's and the owner's call. Both projections are
 linear.
 
-- Credit: each open `usage.credit_cycles` row (`closed_at` NULL, `cycle_end` in the future) at least 3 days old, when `metered_usd` per
-  elapsed day scaled to the cycle's length exceeds `grant_usd`.
+- Credit: each open `usage.credit_cycles` row (`closed_at` NULL, `cycle_end` in the future) at least 3 days old, when `metered_usd` plus
+  the last 7 days' `usage.platform_cost` per day times the days left exceeds `grant_usd` (a cycle whose spend stopped never warns).
 - IU key: each registered key with portal data, when the 7 day burn of `make budget` times 30 exceeds the key's rolling 30-day limit.
 
 ## Prices (U3)

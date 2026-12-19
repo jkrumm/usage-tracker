@@ -38,12 +38,25 @@ async function portalBurn(usdPerDay: number): Promise<void> {
   })
 }
 
+/** Admin API cost of one account: the same spend on each of the last 7 days. */
+async function platformBurn(account: string, usdPerDay: number): Promise<void> {
+  for (let i = 0; i < 7; i++)
+    await db`INSERT INTO usage.platform_cost (account, day, model, api_key_id, cost_usd, refreshed_at)
+             VALUES (${account}, ${addDays(TODAY, -i)}::date, 'claude-sonnet-5-5', 'k', ${usdPerDay}, ${new Date(NOW).toISOString()}::timestamptz)`
+}
+
 describePg('paceWarnings', () => {
-  test('a credit cycle on pace to exceed its grant warns', async () => {
-    await cycle('iu', '2026-11-21', '2026-12-21', 200, 195.5)
+  test('a credit cycle whose last 7 days burn past its grant warns', async () => {
+    await cycle('iu', '2026-11-21', '2026-12-21', 200, 150)
+    await platformBurn('iu', 5)
     expect(await paceWarnings(db, { now: NOW })).toEqual([
-      'pace: credit iu $195.50 of $200.00, on pace for $345.00',
+      'pace: credit iu $150.00 of $200.00, on pace for $215.00',
     ])
+  })
+
+  test('a credit cycle whose spend stopped projects to what it spent and does not warn', async () => {
+    await cycle('iu', '2026-11-21', '2026-12-21', 200, 195.5)
+    expect(await paceWarnings(db, { now: NOW })).toEqual([])
   })
 
   test('a credit cycle within pace does not warn', async () => {
