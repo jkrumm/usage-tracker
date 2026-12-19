@@ -181,6 +181,7 @@ const RETIRED_REPOS: readonly string[] = [
   'image-gen',
   'image-share',
   'meteo',
+  'paper',
   'photo-flow',
   'research-gateway',
   'sideclaw',
