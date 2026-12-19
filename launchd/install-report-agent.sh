@@ -11,7 +11,9 @@ set -euo pipefail
 
 LABEL="com.jkrumm.usage-tracker-report"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUN="$(command -v bun || true)"
+# Homebrew's path first: the plist keeps it, and a PATH may put another bun ahead.
+BUN=/opt/homebrew/bin/bun
+[[ -x "$BUN" ]] || BUN="$(command -v bun || true)"
 REPORTS_DIR="${USAGE_TRACKER_REPORTS_DIR:-$HOME/.local/share/usage-tracker/reports}"
 PLIST="${USAGE_TRACKER_REPORT_PLIST:-$HOME/Library/LaunchAgents/${LABEL}.plist}"
 

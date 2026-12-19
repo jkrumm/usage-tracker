@@ -13,10 +13,10 @@
     "stats": "bun run src/cli.ts stats",
     "sources": "bun run src/cli.ts sources",
     "billing-audit": "bun run src/cli.ts billing-audit",
-    "lint": "oxlint --type-aware .",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
-    "typecheck": "tsc --noEmit",
+    "lint": "bun lint --no-script --type-aware .",
+    "format": "bun fmt --no-script .",
+    "format:check": "bun fmt --no-script --check .",
+    "typecheck": "bun check --no-script",
     "test": "bun test"
   },
   "dependencies": {
@@ -29,15 +29,12 @@
     "@opentelemetry/sdk-logs": "3.1.2",
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
-    "basalt-server": "3.4.1"
+    "basalt-server": "4.0.0"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4",
-    "basalt-config": "1.1.2",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "@types/bun": "1.5.0",
+    "basalt-config": "2.0.0",
     "typescript": "7.0.2"
   },
-  "packageManager": "bun@1.4.3"
+  "packageManager": "bun@1.5.0"
 }

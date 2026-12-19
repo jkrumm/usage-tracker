@@ -15,8 +15,8 @@ push step.
 
 ## Validate
 
-`make check` runs a frozen-lockfile `bun install`, the `basalt-config` pin compare (`package.json` tool versions equal its `toolPins`), `oxfmt --check`, `oxlint --type-aware`,
-`tsc --noEmit` and then `bun test`. `bun run format`
+`make check` runs a frozen-lockfile `bun install`, the `basalt-config` pin compare (`package.json` tool versions equal its `toolPins`), `bun fmt --check`, `bun lint --type-aware`,
+`bun check` and then `bun test`. `bun run format`
 fixes formatting. `.oxlintrc.json` extends basalt-config's oxlint base; its own switches are `unicorn/no-array-sort` off (64 findings) and `typescript/no-unnecessary-type-conversion` off (20), each too wide to rewrite for no defect, and `no-explicit-any` off under `scripts/**`. Every pipeline suite (ingest, collectors, report, health, writer,
 prices) creates and drops a `usage_test_<random>` database as the admin role; the few SQLite tests left read `mkdtemp` scratch files. The harness (`src/pg/testing.ts`) opens its admin connection over the unix socket of the mini's native cluster (`/tmp`, the OS user, no password), or over TCP when `USAGE_TEST_PG_URL` / `USAGE_TEST_PG_USER` + `USAGE_TEST_PG_PASSWORD` are set;
 without either those suites skip with the reason in their name (a green run with skips proves nothing: check the count). No test touches the network.

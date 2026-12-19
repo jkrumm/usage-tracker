@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/basalt-config/oxlint.json"],
   "rules": {
     "unicorn/no-array-sort": "off",

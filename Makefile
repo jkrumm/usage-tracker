@@ -68,29 +68,29 @@ repair: ## Recompute repo / workspace / model / issue_id and mark cutover duplic
 billing-audit: ## Per-session claude-code billing check vs. the live hook log
 	bun run src/cli.ts billing-audit $(if $(SINCE),--since $(SINCE)) $(if $(SESSION),--session $(SESSION))
 
-typecheck: ## Type-check with tsc
-	bun run tsc --noEmit
+typecheck: ## Type-check with bun check
+	bun check --no-script
 
 test: ## Run the test suite (Postgres suites need the local socket or USAGE_TEST_PG_URL)
 	$(RUN_TESTS)
 
-format: ## Format with oxfmt
-	bunx --no-install oxfmt --write .
+format: ## Format with bun fmt
+	bun fmt --no-script .
 
-lint: ## Lint with oxlint (type-aware)
-	bunx --no-install oxlint --type-aware .
+lint: ## Lint with bun lint (type-aware)
+	bun lint --no-script --type-aware .
 
-check: ## All local validation: frozen install, pin compare, oxfmt, oxlint --type-aware, tsc, test suite
+check: ## All local validation: frozen install, pin compare, bun fmt, bun lint --type-aware, bun check, test suite
 	@echo "==> install (bun install --frozen-lockfile)"
 	@bun install --frozen-lockfile
 	@echo "==> pins (basalt-config toolPins)"
 	@bun node_modules/basalt-config/src/pins.ts
-	@echo "==> format (oxfmt --check)"
-	@bunx --no-install oxfmt --check .
-	@echo "==> lint (oxlint --type-aware)"
-	@bunx --no-install oxlint --type-aware .
-	@echo "==> typecheck (tsc --noEmit)"
-	@bunx --no-install tsc --noEmit
+	@echo "==> format (bun fmt --check)"
+	@bun fmt --no-script --check .
+	@echo "==> lint (bun lint --type-aware)"
+	@bun lint --no-script --type-aware .
+	@echo "==> typecheck (bun check)"
+	@bun check --no-script
 	@echo "==> test"
 	@$(RUN_TESTS)
 	@echo "==> check passed"
