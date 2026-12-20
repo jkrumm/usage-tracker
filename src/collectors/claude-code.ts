@@ -180,6 +180,10 @@ export const claudeCodeCollector: Collector = {
 
     // A Claude Code environment (claude-environments.ts): local files, every record stamped with its lane and account.
     for (const env of claudeEnvironmentRoots()) {
+      if (!env.account)
+        ctx.log.warn(
+          `claude-code: lane ${env.lane}: no registry account holds its login, records keep the default account`,
+        )
       await collectRoot(env.projectsDir, offsets, records, events, null, {
         advanceOffsets: true,
         environment: env,
