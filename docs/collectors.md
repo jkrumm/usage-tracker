@@ -85,6 +85,17 @@ never happen — flagged as `MULTI-BILLING`), and cross-checks the stored
 `MISMATCH` when they disagree (only meaningful while the log is still inside
 its 3-day retention window; it reads the live log, not the `usage.session_env` table).
 
+### Claude Code environments
+
+A Claude Code environment is a `CLAUDE_CONFIG_DIR` its own launcher starts: the Big Step workbench's (`~/.claude-import-dashboard`,
+`make claude` in epos-import-dashboard-athena). Its settings are project-only, so no global hook runs there: no `session_env`
+line and no `USAGE_LANE`. The collector reads its `projects/**/*.jsonl`, subagent files included, as one more root of the
+`claude-code` source. Every record from it takes the environment's lane (`booking-import-workbench`), billing by the usual rule
+(`max` unless the model is IU-only), and the account whose login the config dir holds: its `.claude.json`
+`oauthAccount.accountUuid` matched against each registry account's login file. No match leaves the writer's default `iu`.
+The registry is `src/claude-environments.ts`; a new environment is one entry there and one lane in `src/lane.ts`
+(the lane is also in the `usage.records` / `usage.sessions` CHECK, so it needs a migration).
+
 ### MacBook (iumac) mirror
 
 The `claude-code` collector walks two roots, not one: this machine's own

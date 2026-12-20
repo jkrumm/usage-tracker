@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { claudeEnvironmentRoots, type EnvironmentRoot } from '../claude-environments.ts'
 import {
   entrypointLane,
   getAgentGatewayLane,
@@ -26,7 +27,8 @@ import { walkJsonlFiles } from './fs-incremental.ts'
 // last complete line) and dedup on requestId. This is the only large source —
 // ~370MB across hundreds of files — so incremental reads matter.
 //
-// One collector, two roots: this machine's ~/.claude/projects, and a local
+// One collector, several roots: this machine's ~/.claude/projects, every Claude Code environment in
+// claude-environments.ts (its own config dir, its own lane), and a local
 // rsync mirror of the MacBook's (ssh alias `iumac`, synced by remote.ts).
 // Still one `source = "claude-code"` — see remote.ts's module comment for why
 // a second collector would collide on collector_state and isn't needed for
@@ -51,7 +53,11 @@ function localProjectsDir(): string {
 
 /** Every transcripts root that exists: this machine's, then the iumac mirror's. */
 export function claudeCodeRoots(): string[] {
-  return [localProjectsDir(), iumacProjectsDir()].filter((root) => existsSync(root))
+  return [
+    localProjectsDir(),
+    iumacProjectsDir(),
+    ...claudeEnvironmentRoots().map((env) => env.projectsDir),
+  ].filter((root) => existsSync(root))
 }
 
 /**
@@ -172,6 +178,14 @@ export const claudeCodeCollector: Collector = {
       await collectRoot(iumacProjectsDir(), offsets, records, events, machine, { advanceOffsets })
     }
 
+    // A Claude Code environment (claude-environments.ts): local files, every record stamped with its lane and account.
+    for (const env of claudeEnvironmentRoots()) {
+      await collectRoot(env.projectsDir, offsets, records, events, null, {
+        advanceOffsets: true,
+        environment: env,
+      })
+    }
+
     // Unconditional — not gated on records.length === 0. ingest.ts's runOne
     // only turns a note into `skipped` when records is *also* empty (see
     // ingest.ts:69), so surfacing a broken mirror here doesn't demote a
@@ -208,7 +222,7 @@ async function collectRoot(
   records: UsageRecord[],
   events: SessionEvent[],
   machine: string | null,
-  opts: { advanceOffsets: boolean },
+  opts: { advanceOffsets: boolean; environment?: EnvironmentRoot },
 ): Promise<void> {
   const files = await walkJsonlFiles(root)
   for (const file of files) {
@@ -229,7 +243,7 @@ async function collectRoot(
     // already-offset-consumed chunk (the first line after a resume) simply
     // isn't in the map, and that one record's duration falls back to null.
     const timestamps = buildTimestampMap(lines)
-    const ctx: LineContext = { machine, timestamps, file }
+    const ctx: LineContext = { machine, timestamps, file, environment: opts.environment ?? null }
     for (const line of lines) {
       const rec = parseLine(line, ctx)
       if (rec) records.push(rec)
@@ -246,6 +260,8 @@ interface LineContext {
   machine: string | null
   timestamps: Map<string, string>
   file: string
+  /** The Claude Code environment this file belongs to, null for the local and mirror roots. */
+  environment: EnvironmentRoot | null
   /** The sidecar's agent type, read once per file on first use (`null` = none). */
   metaType?: string | null
 }
@@ -281,6 +297,7 @@ function attribution(obj: AssistantLine, ctx: LineContext): Record<string, unkno
   if (role) out.factoryRole = role
   const spawn = getSessionFactorySession(obj.sessionId)
   if (spawn) out.factorySession = spawn
+  if (ctx.environment?.account) out.account = ctx.environment.account
   if (obj.isSidechain && obj.agentId && obj.sessionId) {
     out.subagentType = obj.attributionAgent || metaAgentType(ctx) || 'unknown'
     out.agentId = obj.agentId
@@ -312,6 +329,7 @@ function computeDurationMs(obj: AssistantLine, timestamps: Map<string, string>):
 
 /** Stamp sub_tool, same rule for every record this file emits — never
  * overwriting a subTool already set. Precedence:
+ *   0. the environment's lane, for a record read from a Claude Code environment root (no hook there sets USAGE_LANE);
  *   1. the session's USAGE_LANE from its session_env line;
  *   2. agent-gateway's own time-window attribution log, only when there is NO
  *      session_env line at all (getSessionLane returns undefined) AND the
@@ -323,8 +341,13 @@ function stampLane(
   record: UsageRecord,
   sessionId: string | undefined,
   entrypoint: string | undefined,
+  environment: EnvironmentRoot | null,
 ): void {
   if (record.subTool) return
+  if (environment) {
+    record.subTool = environment.lane
+    return
+  }
   const lane = getSessionLane(sessionId)
   if (lane) {
     record.subTool = lane
@@ -390,7 +413,7 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
         ...attribution(obj, ctx),
       },
     }
-    stampLane(record, obj.sessionId, obj.entrypoint)
+    stampLane(record, obj.sessionId, obj.entrypoint, ctx.environment)
     return record
   }
 
@@ -434,7 +457,7 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
     },
   }
 
-  stampLane(record, obj.sessionId, obj.entrypoint)
+  stampLane(record, obj.sessionId, obj.entrypoint, ctx.environment)
   return record
 }
 

@@ -77,7 +77,7 @@ A record carries its own `lane`: a subagent request inside an interactive sessio
 
 ### Lane vocabulary
 
-`interactive`, `wave_mother`, `lead`, `worker`, `fan_worker`, `subagent`, `hermes`, `iris`, `agw_workflow`, `other`.
+`interactive`, `wave_mother`, `lead`, `worker`, `fan_worker`, `subagent`, `hermes`, `iris`, `agw_workflow`, `other`, `booking-import-workbench` (a Claude Code environment's lane, `docs/collectors.md`).
 
 `laneFor(sub_tool, source, raw)` in `src/lane.ts` is the one mapping (tested in `src/lane.test.ts`). From today's
 SQLite `sub_tool`:

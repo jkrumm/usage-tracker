@@ -33,12 +33,37 @@ function assistantLine(requestId: string): string {
   })}\n`
 }
 
+/** An assistant line of a Claude Code environment's transcript: the cli entrypoint, a session of its own. */
+function environmentLine(
+  requestId: string,
+  model: string,
+  extra: Record<string, unknown> = {},
+): string {
+  return `${JSON.stringify({
+    type: 'assistant',
+    requestId,
+    sessionId: 'session-w',
+    timestamp: new Date().toISOString(),
+    entrypoint: 'cli',
+    message: { id: `msg-${requestId}`, model, usage: { input_tokens: 10, output_tokens: 5 } },
+    ...extra,
+  })}\n`
+}
+
 describe('claude-code two-root collector', () => {
   let localDir: string
   let remoteDir: string
   let localLogsDir: string
+  let homeDir: string
+  let savedHome: string | undefined
 
   beforeEach(() => {
+    // The Claude Code environments live under the home directory: point it at an empty tmp dir, so the real
+    // ~/.claude-import-dashboard and the real account registry are never read.
+    savedHome = process.env.HOME
+    homeDir = mkdtempSync(join(tmpdir(), 'usage-tracker-home-'))
+    process.env.HOME = homeDir
+    process.env.USAGE_CLAUDE_ACCOUNTS = join(homeDir, 'no-registry.json')
     localDir = mkdtempSync(join(tmpdir(), 'usage-tracker-local-'))
     remoteDir = mkdtempSync(join(tmpdir(), 'usage-tracker-remote-'))
     localLogsDir = mkdtempSync(join(tmpdir(), 'usage-tracker-logs-'))
@@ -68,6 +93,10 @@ describe('claude-code two-root collector', () => {
     delete process.env.USAGE_IUMAC_MACHINE
     delete process.env.USAGE_CLAUDE_LOGS_DIR
     delete process.env.AGENT_GATEWAY_SESSIONS_USAGE_LOG
+    if (savedHome === undefined) delete process.env.HOME
+    else process.env.HOME = savedHome
+    delete process.env.USAGE_CLAUDE_ACCOUNTS
+    rmSync(homeDir, { recursive: true, force: true })
     rmSync(localDir, { recursive: true, force: true })
     rmSync(remoteDir, { recursive: true, force: true })
     rmSync(localLogsDir, { recursive: true, force: true })
@@ -102,6 +131,70 @@ describe('claude-code two-root collector', () => {
     expect(offsets[localFile]).toBeGreaterThan(0)
     expect(offsets[mirrorFile]).toBeGreaterThan(0)
     expect(offsets[localFile]).not.toBe(offsets[mirrorFile])
+  })
+
+  test('a Claude Code environment root: every record takes its lane, subagents included, and the account its login belongs to', async () => {
+    // The default account's login is the home .claude.json; the environment's config dir holds that same login.
+    const login = JSON.stringify({ oauthAccount: { accountUuid: 'login-iu' } })
+    writeFileSync(join(homeDir, '.claude.json'), login)
+    const configDir = join(homeDir, '.claude-import-dashboard')
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(join(configDir, '.claude.json'), login)
+    const registry = join(homeDir, 'claude-accounts.json')
+    writeFileSync(
+      registry,
+      JSON.stringify({ accounts: { iu: { dir: null }, me: { dir: '~/.claude-me' } } }),
+    )
+    process.env.USAGE_CLAUDE_ACCOUNTS = registry
+
+    const project = join(configDir, 'projects', '-Users-test-epos-import-dashboard-athena')
+    mkdirSync(join(project, 'session-w', 'subagents'), { recursive: true })
+    writeFileSync(join(project, 'session-w.jsonl'), environmentLine('wb-main', 'claude-opus-5-5'))
+    writeFileSync(
+      join(project, 'session-w', 'subagents', 'agent-a1.jsonl'),
+      environmentLine('wb-sub', 'claude-haiku-5-5', {
+        isSidechain: true,
+        agentId: 'a1',
+        attributionAgent: 'Explore',
+      }),
+    )
+    writeFileSync(join(localDir, 'local-session.jsonl'), assistantLine('local-req'))
+    setSyncOverrideForTest(async () => ({
+      ok: true,
+      logsOk: true,
+      codexOk: true,
+      usageJsonlOk: true,
+    }))
+
+    const result = await claudeCodeCollector.collect({ cursor: null, full: true, log })
+
+    const main = result.records.find((r) => r.sourceId === 'wb-main')
+    const sub = result.records.find((r) => r.sourceId === 'wb-sub')
+    expect(main?.subTool).toBe('booking-import-workbench')
+    expect(main?.raw?.account).toBe('iu')
+    expect(sub?.subTool).toBe('booking-import-workbench')
+    expect(sub?.raw?.subagentType).toBe('Explore')
+    expect(sub?.raw?.account).toBe('iu')
+    expect(result.records.find((r) => r.sourceId === 'local-req')?.subTool).toBeFalsy()
+  })
+
+  test('an environment whose login no registry account holds keeps no account: the writer falls back to iu', async () => {
+    const configDir = join(homeDir, '.claude-import-dashboard')
+    const project = join(configDir, 'projects', '-Users-test-epos-import-dashboard-athena')
+    mkdirSync(project, { recursive: true })
+    writeFileSync(join(project, 'session-w.jsonl'), environmentLine('wb-main', 'claude-opus-5-5'))
+    setSyncOverrideForTest(async () => ({
+      ok: true,
+      logsOk: true,
+      codexOk: true,
+      usageJsonlOk: true,
+    }))
+
+    const result = await claudeCodeCollector.collect({ cursor: null, full: true, log })
+
+    const main = result.records.find((r) => r.sourceId === 'wb-main')
+    expect(main?.subTool).toBe('booking-import-workbench')
+    expect(main?.raw?.account).toBeUndefined()
   })
 
   describe('saved offset counts bytes', () => {

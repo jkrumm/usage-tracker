@@ -8,6 +8,8 @@ Paths are from the repo root.
   bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState` writes cursor, last run, status and note;
   `sources` counts rows from `usage.records`), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
 - `src/collectors/<name>.ts` — one file per source, emits `UsageRecord`s; registered in `src/collectors/index.ts`.
+- `src/claude-environments.ts` — the Claude Code environments with their own `CLAUDE_CONFIG_DIR` (the Big Step workbench): one
+  transcript root each, the lane every record takes and the account its login belongs to. `docs/collectors.md` §Claude Code environments.
 - `src/pg/` — `connect.ts`, `migrate.ts`, `cli.ts` (the Postgres commands); `writer.ts` (`upsertRecords`: records,
   sessions, cost via SQL), `sessions.ts`, `session-env.ts`, `state.ts`; `testing.ts` + `fixture.ts` (scratch-database
   harness). Migrations: `migrations/pg/NNNN_name.sql`, `make pg-migrate`. Shape and rules: `docs/usage-schema.md`.

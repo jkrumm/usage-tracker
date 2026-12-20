@@ -12,6 +12,19 @@ describe('laneFor', () => {
     expect(laneFor('desktop', 'claude-code').lane).toBe('interactive')
   })
 
+  test('an environment lane is the lane of its records; a subagent keeps its type', () => {
+    expect(laneFor('booking-import-workbench', 'claude-code')).toEqual({
+      lane: 'booking-import-workbench',
+      detail: null,
+    })
+    expect(laneFor('booking-import-workbench', 'claude-code', { subagentType: 'Explore' })).toEqual(
+      {
+        lane: 'booking-import-workbench',
+        detail: { subagent_type: 'Explore' },
+      },
+    )
+  })
+
   test('a missing lane is interactive where a human drives, other elsewhere', () => {
     expect(laneFor(null, 'claude-code')).toEqual({ lane: 'interactive', detail: null })
     expect(laneFor('', 'opencode').lane).toBe('interactive')

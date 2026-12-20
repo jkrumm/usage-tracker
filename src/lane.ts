@@ -12,8 +12,17 @@ export const LANES = [
   'iris',
   'agw_workflow',
   'other',
+  'booking-import-workbench',
 ] as const
 export type Lane = (typeof LANES)[number]
+
+/**
+ * Lanes of a Claude Code environment with its own config dir: no hook runs there, so no USAGE_LANE is set and the
+ * collector stamps the environment's lane on each record of its root (src/claude-environments.ts). Each one is also a
+ * LANES value, which the usage.records / usage.sessions CHECK enforces (a new one needs a migration).
+ */
+export const ENVIRONMENT_LANES = ['booking-import-workbench'] as const satisfies readonly Lane[]
+export type EnvironmentLane = (typeof ENVIRONMENT_LANES)[number]
 
 export interface LaneDetail {
   subagent_type?: string
@@ -102,6 +111,7 @@ function workflowDetail(source: string, subTool: string | null): LaneDetail {
  *     from the agent-gateway sources, litellm, ... -> agw_workflow  (workflow = x, step = rest)
  *   source hermes                         -> hermes        (detail.surface = slack | cron | cli | ...)
  *   source iris                           -> iris
+ *   sub_tool = an environment lane       -> that lane     (a subagent keeps detail.subagent_type; no role)
  *   raw.subagentType                      -> subagent      (detail.subagent_type, and detail.role of its tree)
  *   raw.factoryRole                       -> laneForRole   (detail.role; beats sub_tool, which is USAGE_LANE)
  *   everything else                       -> other
@@ -113,6 +123,12 @@ export function laneFor(
 ): LaneInfo {
   const role = str(raw?.factoryRole)
   const subagentType = str(raw?.subagentType)
+  const environment = ENVIRONMENT_LANES.find((lane) => lane === subTool)
+  if (environment)
+    return {
+      lane: environment,
+      detail: subagentType ? { subagent_type: subagentType } : null,
+    }
   if (subagentType)
     return {
       lane: 'subagent',
