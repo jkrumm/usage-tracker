@@ -147,6 +147,7 @@ describe('classifyRepo', () => {
     'clone',
     'scratch-12',
     'oc-trial-dir',
+    'oc-smoke',
     'work',
   ])
   const H = '/Users/jkrumm'
@@ -194,6 +195,11 @@ describe('classifyRepo', () => {
     ['throwaway clone', { source: 'gateway', project: 'clone', workspace: 'private' }, null],
     ['throwaway scratch', { source: 'gateway', project: 'scratch-12', workspace: 'private' }, null],
     ['throwaway trial', { source: 'gateway', project: 'oc-trial-dir', workspace: 'private' }, null],
+    [
+      'throwaway smoke probe',
+      { source: 'gateway', project: 'oc-smoke', workspace: 'private' },
+      null,
+    ],
     ['throwaway probe', { source: 'gateway', project: 'work', workspace: 'private' }, null],
     ['eval token', { project: 'eval' }, 'agent-workflows'],
     ['host token', { project: 'host' }, 'agent-workflows'],

@@ -27,7 +27,7 @@ const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([
  * (the agw gateway stamps the checkout's directory name). The repair pass erases a stored repo that matches, so the pattern
  * must stay valid in both JavaScript and Postgres.
  */
-export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|work)$/
+export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|oc-smoke|work)$/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
 const IU_WIP =
