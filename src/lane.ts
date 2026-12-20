@@ -21,7 +21,7 @@ export type Lane = (typeof LANES)[number]
  * collector stamps the environment's lane on each record of its root (src/claude-environments.ts). Each one is also a
  * LANES value, which the usage.records / usage.sessions CHECK enforces (a new one needs a migration).
  */
-export const ENVIRONMENT_LANES = ['booking-import-workbench'] as const satisfies readonly Lane[]
+const ENVIRONMENT_LANES = ['booking-import-workbench'] as const satisfies readonly Lane[]
 export type EnvironmentLane = (typeof ENVIRONMENT_LANES)[number]
 
 export interface LaneDetail {

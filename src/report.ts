@@ -447,7 +447,7 @@ export function formatStale(stale: StaleSource[]): string {
 /** Passes of `ingest` that keep no records rows: their only trace is a usage.collector_state row. */
 const PASS_KEYS = ['credit', 'repair', 'window-share', 'account-picks'] as const
 /** The same bound as Argo's usage-collectors source, so the two never disagree. */
-export const PASS_STALE_HOURS = 3
+const PASS_STALE_HOURS = 3
 /** Passes that run on every tick or hourly; `account-picks` writes nothing when the picks file is absent, so it has no age bound. */
 const PASS_AGE_CHECKED = new Set<string>(['credit', 'repair', 'window-share'])
 

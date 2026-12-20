@@ -16,7 +16,7 @@ export interface ClaudeEnvironment {
   configDir: string
 }
 
-export const CLAUDE_ENVIRONMENTS: readonly ClaudeEnvironment[] = [
+const CLAUDE_ENVIRONMENTS: readonly ClaudeEnvironment[] = [
   { lane: 'booking-import-workbench', configDir: '~/.claude-import-dashboard' },
 ]
 
@@ -79,7 +79,7 @@ function registryAccounts(): { id: Account; dir: string | null }[] {
  * The registry account whose login is the one the environment's config dir holds. The default account keeps its login in
  * the home directory's .claude.json (its config dir is unset), every other one in its own dir. null when nothing matches.
  */
-export function loginAccount(configDir: string): Account | null {
+function loginAccount(configDir: string): Account | null {
   const login = loginOf(join(expandHome(configDir), '.claude.json'))
   if (!login) return null
   for (const { id, dir } of registryAccounts()) {

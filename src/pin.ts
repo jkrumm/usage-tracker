@@ -8,11 +8,11 @@ import { log } from './log.ts'
 
 export const PIN_KEY = 'claude-usage'
 /** Iris marks the card stale when no PUT arrives within this many seconds (three missed 900 s runs). */
-export const PIN_STALE_AFTER_S = 2700
-export const WARNING_FROM_PCT = 70
-export const DANGER_FROM_PCT = 90
+const PIN_STALE_AFTER_S = 2700
+const WARNING_FROM_PCT = 70
+const DANGER_FROM_PCT = 90
 /** A reading older than this says so on its meters row. */
-export const STALE_READING_MS = 30 * 60_000
+const STALE_READING_MS = 30 * 60_000
 /** An account whose newest sample is older than this is no longer sampled (disabled), and drops off the card. */
 const ACTIVE_WITHIN_MS = 24 * 3_600_000
 const CHART_DAYS = 7

@@ -149,7 +149,7 @@ const clampPct = (v: number | null): number | null =>
  * weekly window and no five-hour one: a peer or statusline copy, a failed call or an old CLI cannot say the window is
  * absent, so it stays "unread".
  */
-export function fiveHourState(a: AccountUsage): FiveHourState {
+function fiveHourState(a: AccountUsage): FiveHourState {
   if (a.five_hour != null) return 'open'
   if (a.session_limit === false) return 'weekly_only'
   if (a.source === 'oauth' && a.endpoint_ok === true && a.seven_day != null) return 'none'
