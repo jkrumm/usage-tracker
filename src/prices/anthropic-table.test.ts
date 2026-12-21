@@ -22,6 +22,20 @@ const LIST_PRICES: Record<string, Row> = {
     cache_read: '0.25',
     output: '50',
   },
+  'claude-opus-5-6': {
+    input: '4',
+    cache_write_5m: '5',
+    cache_write_1h: '8',
+    cache_read: '0.2',
+    output: '20',
+  },
+  'claude-sonnet-5-6': {
+    input: '2',
+    cache_write_5m: '2.5',
+    cache_write_1h: '4',
+    cache_read: '0.1',
+    output: '10',
+  },
   'claude-opus-5-5': {
     input: '4',
     cache_write_5m: '5',
