@@ -7,7 +7,7 @@ const DAY_MS = 86_400_000
 const FIRST_DAY = Date.UTC(2026, 0, 1)
 const DAYS = 365 + 366 + 365
 
-// Every day of the range, at its first instant (the expiry itself) or at a generated time within it.
+// A generated day of the range, at its first instant (the expiry itself) or at a generated time within it.
 const instant = fc
   .tuple(
     fc.integer({ min: 0, max: DAYS - 1 }),
@@ -15,7 +15,7 @@ const instant = fc
   )
   .map(([day, ms]) => new Date(FIRST_DAY + day * DAY_MS + ms))
 
-test('for every cycleDay 1-31 and every instant of 2026-2028, start <= now < end', async () => {
+test('for cycleDay 1-31 and sampled instants of 2026-2028, start <= now < end', async () => {
   await fc.assert(
     fc.property(fc.integer({ min: 1, max: 31 }), instant, (cycleDay, now) => {
       const { start, end } = cycleOf(cycleDay, now)
