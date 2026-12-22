@@ -822,7 +822,7 @@ describe('claude-code two-root collector', () => {
     expect(record?.durationMs).toBe(3500)
   })
 
-  test('measures a reply of several lines from the message that asked for it, past a tool result between them', async () => {
+  test('measures a reply of several lines from the message that asked for it, past the tool calls and results between them', async () => {
     const at = (s: number) => new Date(Date.UTC(2026, 8, 10, 10, 0, s)).toISOString()
     const line = (uuid: string, parentUuid: string | null, s: number, rest: object) =>
       `${JSON.stringify({ uuid, parentUuid, sessionId: 'session-1', timestamp: at(s), ...rest })}\n`
@@ -841,7 +841,12 @@ describe('claude-code two-root collector', () => {
         line('a1', 'u1', 4, reply('first')) +
         line('a2', 'a1', 5, reply('first')) +
         line('r1', 'a2', 6, { type: 'user' }) +
-        line('a3', 'r1', 9, reply('first')) +
+        line('s1', 'r1', 6, {
+          type: 'assistant',
+          message: { id: 'inner-tool-call', model: '<synthetic>', usage: { output_tokens: 0 } },
+        }) +
+        line('r1b', 's1', 7, { type: 'user' }) +
+        line('a3', 'r1b', 9, reply('first')) +
         line('r2', 'a3', 20, { type: 'user' }) +
         line('b1', 'r2', 27, reply('second')) +
         line('b2', 'b1', 28, reply('second')),

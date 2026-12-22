@@ -314,9 +314,14 @@ interface ChainLink {
 }
 type Chain = ReadonlyMap<string, ChainLink>
 
-/** What groups the several lines of one reply (thinking, text, each tool call). */
+/**
+ * What groups the several lines of one reply (thinking, text, each tool call). A tool call made inside a script is an
+ * assistant line of the synthetic model and no reply: it is input like the results around it.
+ */
 const requestOf = (obj: Pick<AssistantLine, 'type' | 'requestId' | 'message'>): string | null =>
-  obj.type === 'assistant' ? (obj.requestId ?? obj.message?.id ?? null) : null
+  obj.type === 'assistant' && obj.message?.model !== SYNTHETIC_MODEL
+    ? (obj.requestId ?? obj.message?.id ?? null)
+    : null
 
 function buildChain(lines: string[]): Chain {
   const chain = new Map<string, ChainLink>()
