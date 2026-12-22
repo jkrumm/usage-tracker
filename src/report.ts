@@ -7,6 +7,7 @@ import { getSessionBaseUrl } from './models.ts'
 export type GroupBy =
   | 'source'
   | 'model'
+  | 'model_class'
   | 'billing'
   | 'day'
   | 'machine'
@@ -33,6 +34,7 @@ interface StatRow {
 const GROUP_EXPR: Record<GroupBy, string> = {
   source: 'source',
   model: "coalesce(model, '(unknown)')",
+  model_class: "coalesce(usage.model_class(model), '(unknown)')",
   billing: 'billing',
   day: "to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD')",
   machine: "coalesce(machine, '(unknown)')",
@@ -445,11 +447,11 @@ export function formatStale(stale: StaleSource[]): string {
 }
 
 /** Passes of `ingest` that keep no records rows: their only trace is a usage.collector_state row. */
-const PASS_KEYS = ['credit', 'repair', 'window-share', 'account-picks'] as const
+const PASS_KEYS = ['credit', 'repair', 'window-share', 'cube', 'account-picks'] as const
 /** The same bound as Argo's usage-collectors source, so the two never disagree. */
 const PASS_STALE_HOURS = 3
 /** Passes that run on every tick or hourly; `account-picks` writes nothing when the picks file is absent, so it has no age bound. */
-const PASS_AGE_CHECKED = new Set<string>(['credit', 'repair', 'window-share'])
+const PASS_AGE_CHECKED = new Set<string>(['credit', 'repair', 'window-share', 'cube'])
 
 export interface PassProblem {
   source: string
@@ -459,8 +461,8 @@ export interface PassProblem {
 }
 
 /**
- * A pass of `ingest` (credit, repair, window-share, account-picks) whose last outcome is `error`, or, for the first
- * three, whose last run is over 3 h old (`PASS_STALE_HOURS`). A missing row is no problem (a new host). `ingest` exits 0 when a
+ * A pass of `ingest` (credit, repair, window-share, cube, account-picks) whose last outcome is `error`, or, for the first
+ * four, whose last run is over 3 h old (`PASS_STALE_HOURS`). A missing row is no problem (a new host). `ingest` exits 0 when a
  * pass fails, so this is the only place a failed pass shows outside the log.
  */
 export async function passHealth(sql: SQL, now = new Date()): Promise<PassProblem[]> {
@@ -646,5 +648,79 @@ export function formatAttributionHealth(h: AttributionHealth): string {
     )
     for (const s of h.shapes) lines.push(`  ${(s.tokens / 1e6).toFixed(1)}M  ${s.shape}`)
   }
+  return lines.join('\n')
+}
+
+/** Every text call since this instant carries an effort: the gateway reads it from the request body from here on. */
+const EFFORT_SINCE = '2026-12-22T12:00:00Z'
+/** Share of the last day's text calls without an effort above which `health` fails. */
+const EFFORT_NULL_LIMIT = 0.02
+const CAPTURE_HOURS = 24
+
+export interface CaptureHealth {
+  /** Text calls of the last day (Claude Code, and the gateway's three text paths), and those without an effort. */
+  textCalls: number
+  noEffort: number
+  /** The callers with the most calls without an effort. */
+  callers: string[]
+  /** Calls of the last 7 days in the records and in the hourly cube: they must be equal. */
+  recordCalls: number
+  cubeCalls: number
+  ok: boolean
+}
+
+/**
+ * What Argo's Explore page rests on: a call whose effort nobody recorded cannot be split by effort, and a cube that
+ * disagrees with the records shows wrong sums. Both would otherwise only be noticed on the page.
+ */
+export async function captureHealth(
+  sql: SQL,
+  opts: { now?: Date; effortSince?: string } = {},
+): Promise<CaptureHealth> {
+  const now = opts.now ?? new Date()
+  const day = new Date(now.getTime() - CAPTURE_HOURS * 3_600_000).toISOString()
+  const floor = new Date(opts.effortSince ?? EFFORT_SINCE).toISOString()
+  const since = day > floor ? day : floor
+  const callers = (await sql`
+    SELECT CASE WHEN source = 'gateway' THEN coalesce(lane_detail->>'caller', 'gateway') ELSE source END AS caller,
+           count(*)::int AS calls, count(*) FILTER (WHERE effort IS NULL)::int AS missing
+    FROM usage.records_unique
+    WHERE ts >= ${since}::timestamptz AND outcome = 'ok' AND coalesce(model, '') <> ${NOT_A_MODEL}
+      AND (source = 'claude-code' OR (source = 'gateway' AND raw->>'path' IN
+        ('/anthropic/v1/messages', '/openai/v1/chat/completions', '/openai/v1/responses')))
+    GROUP BY 1`) as Array<{ caller: string; calls: number; missing: number }>
+  const week = new Date(Math.floor(now.getTime() / 3_600_000 - 168) * 3_600_000).toISOString()
+  // One statement, one snapshot: a write between two reads would look like a difference.
+  const [parity] = await sql`
+    SELECT (SELECT count(*) FROM usage.records_unique WHERE ts >= ${week}::timestamptz)::float8 AS records,
+           (SELECT coalesce(sum(calls), 0) FROM usage.records_cube WHERE hour >= ${week}::timestamptz)::float8 AS cube`
+  const textCalls = callers.reduce((sum, c) => sum + Number(c.calls), 0)
+  const noEffort = callers.reduce((sum, c) => sum + Number(c.missing), 0)
+  const recordCalls = Number(parity.records)
+  const cubeCalls = Number(parity.cube)
+  return {
+    textCalls,
+    noEffort,
+    callers: callers
+      .filter((c) => c.missing > 0)
+      .sort((a, b) => b.missing - a.missing)
+      .slice(0, 5)
+      .map((c) => `${c.caller} (${c.missing} of ${c.calls})`),
+    recordCalls,
+    cubeCalls,
+    ok: noEffort <= textCalls * EFFORT_NULL_LIMIT && recordCalls === cubeCalls,
+  }
+}
+
+export function formatCaptureHealth(h: CaptureHealth): string {
+  const lines: string[] = []
+  if (h.noEffort > h.textCalls * EFFORT_NULL_LIMIT)
+    lines.push(
+      `capture: ${h.noEffort} of ${h.textCalls} text calls of the last ${CAPTURE_HOURS} h have no effort: ${h.callers.join(', ')}`,
+    )
+  if (h.recordCalls !== h.cubeCalls)
+    lines.push(
+      `capture: the hourly cube holds ${h.cubeCalls} calls of the last 7 days, the records ${h.recordCalls}: mark every hour dirty and refresh (docs/usage-schema.md §Hourly cube)`,
+    )
   return lines.join('\n')
 }

@@ -27,7 +27,8 @@ Paths are from the repo root.
 - `src/pg/repair.ts` — `repairAttribution`: recomputes repo / workspace / model / issue_id of records and sessions from `project_raw`,
   `model_raw` and the transcripts, and marks the cutover duplicates; `make repair [DRYRUN=1] [FULL=1]`, run by `ingest` at most hourly
   (`collector_state` key `repair`). `src/pg/session-repo.ts` — the transcript evidence behind `usage.session_repo` (migration 0016).
-- `src/report.ts` — `stats`, `sources`, `health` staleness, the attribution guard and the unpriced-Max-model guard, `unpricedByModel`, `billing-audit` over the `usage` schema.
+- `src/pg/cube.ts` — `refreshCube`: stores the touched hours of the hourly cube behind Argo's Explore page (migration 0034, `docs/usage-schema.md` §Hourly cube), every ingest run after repair.
+- `src/report.ts` — `stats`, `sources`, `health` staleness, the attribution guard, the capture guard (effort, cube parity) and the unpriced-Max-model guard, `unpricedByModel`, `billing-audit` over the `usage` schema.
 - `src/window.ts` — `window`: the share of the Max 5 h / 7 d windows by session, lane, role, subagent type, issue, repo or
   account / model family over the `usage.window_attribution` / `session_window_share` views (migration 0011; rule and limits in
   `docs/usage-schema.md` §Window share; `session_window_share` is a materialized view since 0023, refreshed by `ingest` via

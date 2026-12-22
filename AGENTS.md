@@ -52,14 +52,14 @@ reloads the ingest agent, and `prices-sync` resolves the Postgres password itsel
 - OTel `service.name`: `usage-tracker` (namespace `usage-tracker`), exported by `ingest` and `report weekly` only through `basalt-server/telemetry`
   (`src/telemetry.ts`); `quota-sample` (1,440 processes a day) and every other command export nothing. Spans: root `usage.ingest` /
   `usage.report`, children `usage.collector` (`usage.source`, `usage.records.new`, `usage.records.seen`, `usage.status`) and
-  `usage.pass` (`usage.pass.name`: quota, picks, portal, credit, repair, window-share, pin; `usage.status`); a failure sets `error.type` and
+  `usage.pass` (`usage.pass.name`: quota, picks, portal, credit, repair, window-share, cube, pin; `usage.status`); a failure sets `error.type` and
   the error status, never an exception event (an error text may hold a secret and stays in the log). Metrics `basalt.job.runs`
   (`job` = ingest | report-weekly, `outcome`) and `basalt.job.duration`. The endpoint is `OTEL_EXPORTER_OTLP_ENDPOINT` (the host agent's
   loopback receiver) and `APP_ENV=prod`, both set in the two plists; unset, nothing starts. The exits flush (`stopTelemetry`, bounded 1.5 s).
 - `make verify` exits non-zero unless `launchctl print` sees
   `com.jkrumm.usage-tracker`, `~/Library/Logs/usage-tracker.log` is younger
   than 1800s, and `health` finds no stale source (`max(ts)` per source, plus the IU portal's
-  last success), no unknown repo, at most 10% NULL-repo tokens in the last 7 days (`records_unique`) and no model with over 100 unpriced Max records, and no failed ingest pass (`passHealth`). `make health`, `make sources`, `make stats BY=<dim>`, `make quota` read the same schema.
+  last success), no unknown repo, at most 10% NULL-repo tokens in the last 7 days (`records_unique`) and no model with over 100 unpriced Max records, no failed ingest pass (`passHealth`), an effort on 98% of the last day's text calls and an hourly cube that equals the records (`captureHealth`). `make health`, `make sources`, `make stats BY=<dim>`, `make quota` read the same schema.
 - Logs live in `~/Library/Logs/usage-tracker.{log,err}`; `make logs` tails the
   last 50 lines.
 

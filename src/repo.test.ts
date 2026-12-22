@@ -248,9 +248,20 @@ describe('classifyRepo', () => {
       'agent-workflows',
     ],
     [
-      'claude-code origin says nothing',
+      "a platform call that names no project is the platform's",
       { source: 'gateway', caller: 'agw-opencode', origin: 'claude-code', purpose: 'prod' },
-      null,
+      'agent-workflows',
+    ],
+    [
+      'the vault steward works on the vault',
+      { source: 'gateway', caller: 'agw', workflow: 'vault-steward-page' },
+      'brain',
+    ],
+    ['mail-core caller', { source: 'gateway', caller: 'mail-core' }, 'argo'],
+    [
+      'a factory team member',
+      { source: 'claude-code', project: `${H}/.software-factory/data/members/queue-manager` },
+      'software-factory',
     ],
     [
       'factory workflow',

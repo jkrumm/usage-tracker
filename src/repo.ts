@@ -30,6 +30,8 @@ const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([
 export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|oc-smoke|work)$/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
+/** The home of a factory team member (`queue-manager`, `basalt-maintainer`): its work is the factory's. */
+const FACTORY_MEMBER_PATH = /^\/(?:Users|home)\/[^/]+\/\.software-factory\/data\/members\//
 const IU_WIP =
   /^\/(?:Users|home)\/[^/]+\/IuRoot\/prometheus-scripts\/wip\/(athena-context-poc|waves-2026-10-22-teamchat)(?:\/|$)/
 
@@ -163,6 +165,7 @@ const CALLER_OWNERS: Readonly<Record<string, string>> = {
   hermes: 'hermes-agent',
   modelpick: 'modelpick',
   argo: 'argo',
+  'mail-core': 'argo',
   eval: 'agent-workflows',
   host: 'agent-workflows',
 }
@@ -275,6 +278,7 @@ function fromProject(project: string, workspace: string | null, known: KnownRepo
   if (!p) return null
   if (p.startsWith('/')) {
     if (HERMES_PATH.test(p)) return 'hermes-agent'
+    if (FACTORY_MEMBER_PATH.test(p)) return 'software-factory'
     if (IU_WIP.test(p)) return TEAMCHAT
     return normalizeRepo(p)
   }
@@ -283,6 +287,9 @@ function fromProject(project: string, workspace: string | null, known: KnownRepo
 }
 
 const FACTORY_WORKFLOW = /^factory(-|$)/
+const VAULT_WORKFLOW = /^vault-steward(-|$)/
+/** agw's own calls: with no project, session, origin or owning workflow named, the platform's repo is what they belong to. */
+const PLATFORM_CALLERS: ReadonlySet<string> = new Set(['agw', 'agw-opencode'])
 
 /** Rules c and d: what the source, caller, origin, workflow or purpose owns. */
 function fromSource(i: RepoInput): string | null {
@@ -293,6 +300,8 @@ function fromSource(i: RepoInput): string | null {
     if (hit) return hit
   }
   if (i.workflow && FACTORY_WORKFLOW.test(i.workflow)) return 'software-factory'
+  if (i.workflow && VAULT_WORKFLOW.test(i.workflow)) return 'brain'
+  if (i.source === 'gateway' && i.caller && PLATFORM_CALLERS.has(i.caller)) return 'agent-workflows'
   return i.purpose === 'eval' ? 'agent-workflows' : null
 }
 

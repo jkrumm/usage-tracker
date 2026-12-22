@@ -183,6 +183,7 @@ describePg('runIngest (Postgres)', () => {
           collectors: [fake('fake-a', [rec('a1'), rec('a2')], 'c'), boom],
           repair: true,
           windowShare: true,
+          cube: true,
         })
         return 0
       })
@@ -207,7 +208,12 @@ describePg('runIngest (Postgres)', () => {
       expect(bySource['boom']?.events).toEqual([])
 
       const passes = telemetry.spans.filter((s) => s.name === 'usage.pass')
-      expect(passes.map((s) => s.attributes['usage.pass.name'])).toEqual(['repair', 'window-share'])
+      expect(passes.map((s) => s.attributes['usage.pass.name'])).toEqual([
+        'repair',
+        'window-share',
+        'cube',
+      ])
+      expect((await state('cube')).last_note).toBe('hours=1')
       expect(passes.every((s) => s.parentSpanId === root?.spanId)).toBe(true)
 
       const runs = points.filter((p) => p.name === 'basalt.job.runs')

@@ -69,6 +69,11 @@ const CASES: Case[] = [
   // other
   ['athena-teamchat', 'other', null, 'teamchat'],
   ['claude-code', 'other', null, 'headless'],
+  ['claude-code', 'other', { raw: 'bg' }, 'headless'],
+  ['claude-code', 'other', { raw: 'team-queue-manager' }, 'queue-manager'],
+  ['gateway', 'other', { caller: 'argo', raw: 'argo' }, 'argo'],
+  ['gateway', 'other', { caller: 'oc' }, 'opencode'],
+  ['gateway', 'other', null, 'gateway'],
   ['audio-gateway-mini', 'other', null, 'audio'],
   ['image-gen-gateway', 'other', null, 'image'],
   ['image-gateway', 'other', null, 'image'],

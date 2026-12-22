@@ -13,6 +13,7 @@ import { repairAttribution, type RepairOptions, type RepairResult } from './pg/r
 import { upsertSessionEnv } from './pg/session-env.ts'
 import { loadCursor, loadSessionEnvTable, saveState } from './pg/state.ts'
 import { refreshWindowShare } from './pg/window-share.ts'
+import { refreshCube } from './pg/cube.ts'
 import { upsertRecords } from './pg/writer.ts'
 import { unpricedByModel, type UnpricedModel } from './report.ts'
 import { syncIumac } from './remote.ts'
@@ -27,6 +28,8 @@ const REPAIR_SOURCE = 'repair'
 const REPAIR_EVERY_MS = 3_600_000
 /** State-only key in usage.collector_state: the last refresh of the stored window share and its outcome. */
 const WINDOW_SHARE_SOURCE = 'window-share'
+/** State-only key: the last refresh of the hourly cube (src/pg/cube.ts). */
+const CUBE_SOURCE = 'cube'
 /** State-only key in usage.collector_state: the account-picks byte offset (cursor) and the last outcome of that pass. */
 const ACCOUNT_PICKS_SOURCE = 'account-picks'
 
@@ -95,6 +98,8 @@ export interface IngestOptions {
   repair?: boolean | RepairOptions
   /** Refresh the stored usage.session_window_share (src/pg/window-share.ts): default same condition as `accounts`. */
   windowShare?: boolean
+  /** Store the hours this run's writes touched in the hourly cube (src/pg/cube.ts): default same condition as `accounts`. */
+  cube?: boolean
   /** PUT the `claude-usage` pin to Iris (src/pin.ts): `true`, or its options (tests). Default: same condition as `accounts`. */
   pin?: boolean | PinOptions
 }
@@ -237,6 +242,19 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
       })
     } catch (err) {
       await recordPassError(sql, WINDOW_SHARE_SOURCE, err)
+    }
+  }
+
+  // After every writer of records (collectors, repair). A failure leaves the marks, so readers stay right and only slower.
+  if (opts.cube ?? (!opts.only && !opts.collectors)) {
+    try {
+      await passSpan('cube', async (span) => {
+        const { hours } = await refreshCube(sql)
+        await saveState(sql, CUBE_SOURCE, { status: 'ok', note: `hours=${hours}` })
+        span.setAttribute('usage.status', 'ok')
+      })
+    } catch (err) {
+      await recordPassError(sql, CUBE_SOURCE, err)
     }
   }
 

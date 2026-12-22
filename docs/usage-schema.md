@@ -42,6 +42,8 @@ All names lower_snake, times `timestamptz`, money and rates `numeric`, raw paylo
 | `iu_portal_total` | the portal's monthly total per IU key (reconciliation anchor) | `PK (iu_key, month)` |
 | `record_duplicates` | the later copy of a call two stores recorded (gateway mirror), see [Duplicates](#duplicates) | `PK (record_id)` |
 | `records_unique` | view: `records` without the marked copies and without rows before 2026-06-15 (migration 0017); what `budget`, `stats`, `health` and Argo read | |
+| `records_hourly`, `hourly_dirty` | the stored hours of the cube and the log of hours to sum again, see [Hourly cube](#hourly-cube) | |
+| `records_cube` | view: `records_unique` per hour and dimension, always current; what Argo's Explore page reads | |
 | `session_repo` | claude-code sessions resolved from their transcript, see [Repair](#repair-and-session-evidence) | `PK (session_id)` |
 | `schema_migrations` | applied files | `version` |
 
@@ -119,7 +121,7 @@ stay verbatim, so every step, angle and role is still queryable; the tool only n
 | `subagent` | `lane_detail.subagent_type`; NULL, empty or `unknown` -> `subagent` |
 | `hermes`, `iris` | `hermes`, `iris` |
 | `agw_workflow` | by `lane_detail.workflow`, below |
-| `other` | by source: `athena-teamchat` -> `teamchat`, `claude-code` -> `headless`, `audio-gateway-mini` -> `audio`, `image-gen-gateway`, `image-gateway` -> `image`, else the source name |
+| `other` | by source: `athena-teamchat` -> `teamchat`, `claude-code` -> the team member for a `raw` of `team-<name>` else `headless`, `gateway` -> its `caller` (`argo`, `modelpick`, `mail-core`; `oc` is `opencode`), `audio-gateway-mini` -> `audio`, `image-gen-gateway`, `image-gateway` -> `image`, else the source name |
 | anything else | the lane |
 
 `agw_workflow` by workflow: none or empty -> `lane_detail.caller` when set and not `agw`/`agw-opencode`, else `agw`; `unknown` -> `agw`; `review`, `review_ocr`, `verify` -> `review` (angles and
@@ -139,14 +141,14 @@ workflow therefore shows up under its own name until a rule folds it; change the
   (`se-*`, `student-enrolment*`, `EP-17678*` and three `EP-18347-*` -> `iu/epos-studentenrolment-backend`; `tool-*`, `ps-*`,
   `prom-*`, `prometheus-dashboard*` -> `iu/epos-tool-athena`; `teamchat-*`; `otf-*`; `dam-*`; `import-dashboard-*`; `split-w*` and
   anything else NULL). `classifyRepo({ project, workspace, source, caller, origin, workflow, purpose, evidence })` is the one classifier the
-  writer and the repair pass call, first hit wins: (a) the project path (also `~/.hermes/hermes-agent`, and the two
+  writer and the repair pass call, first hit wins: (a) the project path (also `~/.hermes/hermes-agent`, a factory team member's home (`software-factory`), and the two
   `prometheus-scripts/wip` folders that are teamchat work); (b) a bare project slug: a token that is no repo (`claude-code`,
   `cli`, `cron`) or a throwaway directory name (`scratch-<n>`, `clone`, `oc-trial-dir`, `oc-smoke`, `work`; `THROWAWAY_NAME`) falls through, `eval`/`host` are `agent-workflows`, `hermes` is `hermes-agent`, `athena-context-poc`,
   `waves-2026-10-22-teamchat`, `athena-teamchat` are the teamchat repo, `workspace = work` or a slug of the IU list is `iu/<slug>`,
   anything else is the slug when it is a known repo; then the session evidence (below); (c) the source's owner (`hermes`,
   `athena-teamchat`, the `*-gateway` sources, `modelpick`, `argo`; the audio and image variants fold into their gateway;
   `agent-gateway-*` -> `agent-gateway`, so only after evidence); (d) `origin` then `caller` (`iris`, `hermes`, `modelpick`, `argo`,
-  `eval`, `host`; `claude-code`, `cli`, `agw`, `agw-opencode`, `oc` say nothing), then the factory's own agw workflows (`lane_detail.workflow` = `factory` or `factory-*`: triage, queue, ask, steward, errand, screen, ...) -> `software-factory`, then `purpose = eval` -> `agent-workflows`.
+  `eval`, `host`; `claude-code`, `cli`, `agw`, `agw-opencode`, `oc` say nothing), then the factory's own agw workflows (`lane_detail.workflow` = `factory` or `factory-*`: triage, queue, ask, steward, errand, screen, ...) -> `software-factory`, `vault-steward*` -> `brain`, then any gateway call of `agw` / `agw-opencode` and `purpose = eval` -> `agent-workflows`.
   **Renames apply to every result** (`iu/prometheus-epx` -> `iu/epos-ai-teamchat-athena`, `iu/prometheus-scripts` ->
   `iu/epos-tool-athena`, `iu/epos.student-enrolment` and `iu/se-wt-loa-credits` -> `iu/epos-studentenrolment-backend`, `iu/epos.dam`
   -> `iu/epos-dam-backend`; evidence `~/IuRoot/.archive/README.md`, `github-migration-handover.md`; `iu/prometheus-feuer-agent`
@@ -593,6 +595,30 @@ two archived IU repos, one lookup cache per run), `transcript-paths` (`SourceRoo
 `lane_detail.workflow`, first record within 15 minutes of resolved sessions that all agree: review synthesis prompts carry no sha; only direct evidence counts, never another neighbor verdict, migration 0020 reset the chained ones),
 `none` (scanned, nothing found: stored with a NULL repo so it is not scanned again). A session without a transcript on disk gets no
 row and is retried. Only sessions without a row are scanned; ongoing passes look at the last 3 days, `FULL=1` at all.
+
+## Hourly cube
+
+`usage.records_cube` (migration 0034) is `records_unique` summed per UTC hour and every dimension Argo's Explore page filters or
+groups by: `source`, `lane`, `tool`, `step` (the agw workflow's step), `model`, `model_class`, `effort`, `repo`, `workspace`, `billing`,
+`account`, `api_key`, `machine`, `outcome`, `issue_id`. Sums: `calls`, `unpriced_calls` (ok, with tokens, no price), the token kinds (both
+cache writes in one), `duration_ms` over `timed_calls`, `cost_usd`. 1.9 million records are about 90,000 rows. A question about one
+session, a latency percentile or `lane_detail` still reads the records.
+
+- **Never behind.** `records_hourly` holds the stored hours. Statement triggers on `records` and `record_duplicates` append the hours a write
+  touched to `hourly_dirty` (no writer can skip them, the gateway and a manual fix included); the view sums those hours live and takes the rest
+  from the table. `usage.refresh_hourly()` stores them; `ingest` runs it last of the writers (`src/pg/cube.ts`, pass `cube`). A failed refresh
+  makes reads slower, never wrong.
+- **The log is append-only on purpose.** A refresh deletes the marks it sees; the mark of a transaction still open is invisible to it and
+  survives. One row per hour with `ON CONFLICT DO NOTHING` would lose that write.
+- **`usage.model_class(model)`** drops version, date and release words: `claude-sonnet-5-6` and `claude-3-5-sonnet` are `claude-sonnet`,
+  `deepseek-v4.1-flash-1214` is `deepseek-flash`. NULL for no model and for `<synthetic>`. `make stats BY=model_class` reads it too.
+- **Changing `tool_of`, `model_class` or `sum_hours`** changes no stored hour: the migration must also mark every hour
+  (`INSERT INTO usage.hourly_dirty SELECT DISTINCT date_trunc('hour', ts, 'UTC') FROM usage.records`) and refresh. `TRUNCATE` fires no mark.
+- **`effort`** is what the request asked for; `default` is a text call that named none (the model's own default ran). NULL: a path without an
+  effort (audio, images, embeddings, decisions), or a row older than its source's capture (Claude Code mid-October 2026, the gateway
+  2026-12-22). History is not guessed.
+- **Guard:** `health` fails when over 2 % of the last day's text calls have no effort (it names the callers) or when the cube and the records
+  count different calls over 7 days.
 
 ## Attribution health
 

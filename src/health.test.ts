@@ -9,6 +9,8 @@ import {
   formatPassHealth,
   formatUnpricedMax,
   passHealth,
+  captureHealth,
+  formatCaptureHealth,
   REPO_NULL_SHARE_LIMIT,
   staleSources,
   unpricedMaxModels,
@@ -258,6 +260,13 @@ describePg('passHealth (Postgres)', () => {
     ])
   })
 
+  test('the cube pass ages like credit', async () => {
+    await put('cube', 'ok', '2026-12-16T08:00:00Z')
+    expect((await passHealth(sql, PASS_NOW)).map((p) => [p.source, p.kind])).toEqual([
+      ['cube', 'stopped'],
+    ])
+  })
+
   test('no rows, and rows of other sources, are no problem', async () => {
     expect(await passHealth(sql, PASS_NOW)).toEqual([])
     await put('claude-code', 'error', '2026-12-01T00:00:00Z')
@@ -268,4 +277,64 @@ describePg('passHealth (Postgres)', () => {
 test('every registered collector declares its cadence (a number, or null for legacy/dormant)', () => {
   for (const c of collectors)
     expect(c.staleAfterHours === null || typeof c.staleAfterHours === 'number').toBe(true)
+})
+
+describePg('captureHealth (Postgres)', () => {
+  const NOW_C = new Date('2026-12-30T12:30:00Z')
+  const call = (
+    id: string,
+    ts: string,
+    effort: string | null,
+    over: Record<string, unknown> = {},
+  ) => {
+    const row = {
+      source: 'gateway',
+      path: '/anthropic/v1/messages',
+      model: 'claude-haiku-5-5',
+      outcome: 'ok',
+      ...over,
+    }
+    return sql`
+      INSERT INTO usage.records (source, source_id, grain, ts, model, effort, outcome, lane, lane_detail, raw)
+      VALUES (${row.source}, ${id}, 'message', ${ts}::timestamptz, ${row.model}, ${effort}, ${row.outcome}, 'other',
+              ${{ caller: 'argo' }}::jsonb, ${{ path: row.path }}::jsonb)`
+  }
+
+  test('text calls without an effort fail and name the caller; other paths, errors and old rows do not count', async () => {
+    await call('a', '2026-12-30T10:00:00Z', 'low')
+    await call('b', '2026-12-30T10:01:00Z', 'default')
+    await call('audio', '2026-12-30T10:02:00Z', null, { path: '/openai/v1/audio/speech' })
+    await call('failed', '2026-12-30T10:03:00Z', null, { outcome: 'error' })
+    await call('old', '2026-12-29T10:03:00Z', null)
+    await call('synthetic', '2026-12-30T10:03:00Z', null, {
+      source: 'claude-code',
+      model: '<synthetic>',
+    })
+    expect(await captureHealth(sql, { now: NOW_C })).toMatchObject({
+      textCalls: 2,
+      noEffort: 0,
+      ok: true,
+    })
+    await call('c', '2026-12-30T10:04:00Z', null)
+    const bad = await captureHealth(sql, { now: NOW_C })
+    expect(bad).toMatchObject({ textCalls: 3, noEffort: 1, callers: ['argo (1 of 3)'], ok: false })
+    expect(formatCaptureHealth(bad)).toContain('1 of 3 text calls')
+    expect(
+      await captureHealth(sql, { now: NOW_C, effortSince: '2026-12-30T11:00:00Z' }),
+    ).toMatchObject({ ok: true })
+  })
+
+  test('a cube that disagrees with the records fails', async () => {
+    await call('a', '2026-12-30T10:00:00Z', 'low')
+    await sql`SELECT usage.refresh_hourly()`
+    expect(await captureHealth(sql, { now: NOW_C })).toMatchObject({
+      recordCalls: 1,
+      cubeCalls: 1,
+      ok: true,
+    })
+    await sql`DELETE FROM usage.records_hourly`
+    const bad = await captureHealth(sql, { now: NOW_C })
+    expect(bad).toMatchObject({ recordCalls: 1, cubeCalls: 0, ok: false })
+    expect(formatCaptureHealth(bad)).toContain('hourly cube holds 0 calls')
+  })
 })

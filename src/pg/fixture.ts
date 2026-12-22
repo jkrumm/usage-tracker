@@ -17,6 +17,9 @@ const STATE_TABLES = [
   'usage.credit_cycles',
   'usage.gateway_picks',
   'usage.platform_cost',
+  // TRUNCATE fires no statement trigger, so the cube and its marks are emptied with the records.
+  'usage.records_hourly',
+  'usage.hourly_dirty',
 ]
 
 export function migratedDb(): { sql(): Promise<SQL>; reset(): Promise<SQL> } {
