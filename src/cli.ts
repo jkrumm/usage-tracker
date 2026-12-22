@@ -36,6 +36,7 @@ import {
   type GroupBy,
 } from './report.ts'
 import { connect, poolSizeFor } from './pg/connect.ts'
+import { refreshCube } from './pg/cube.ts'
 import { formatRepair, repairAttribution } from './pg/repair.ts'
 import { knownRepos } from './repo.ts'
 import { runPgCommand } from './pg/cli.ts'
@@ -307,6 +308,7 @@ async function main(): Promise<number> {
     if (cmd === 'repair') {
       const dryRun = rest.includes('--dry-run')
       const done = await repairAttribution(sql, { dryRun, full: rest.includes('--full') })
+      if (!dryRun) await refreshCube(sql)
       process.stdout.write(`${formatRepair(done, dryRun)}\n`)
       return 0
     }
@@ -354,6 +356,7 @@ async function main(): Promise<number> {
         model: flag(rest, '--model'),
         dryRun: rest.includes('--dry-run'),
       })
+      if (!rest.includes('--dry-run')) await refreshCube(sql)
       process.stdout.write(`${formatReprice(result)}\n`)
       return 0
     }

@@ -607,12 +607,13 @@ session, a latency percentile or `lane_detail` still reads the records.
 - **Never behind.** `records_hourly` holds the stored hours. Statement triggers on `records` and `record_duplicates` append the hours a write
   touched to `hourly_dirty` (no writer can skip them, the gateway and a manual fix included); the view sums those hours live and takes the rest
   from the table. `usage.refresh_hourly()` stores them; `ingest` runs it last of the writers (`src/pg/cube.ts`, pass `cube`). A failed refresh
-  makes reads slower, never wrong.
+  makes reads slower, never wrong: a marked hour costs a read about 4 ms, and only when it is inside the asked range (`usage.sum_hour`, the one
+  definition of the sums, is inlined per hour; 0036). `repair` and `reprice` on the CLI refresh too, as they can touch every hour.
 - **The log is append-only on purpose.** A refresh deletes the marks it sees; the mark of a transaction still open is invisible to it and
   survives. One row per hour with `ON CONFLICT DO NOTHING` would lose that write.
 - **`usage.model_class(model)`** drops version, date and release words: `claude-sonnet-5-6` and `claude-3-5-sonnet` are `claude-sonnet`,
   `deepseek-v4.1-flash-1214` is `deepseek-flash`. NULL for no model and for `<synthetic>`. `make stats BY=model_class` reads it too.
-- **Changing `tool_of`, `model_class` or `sum_hours`** changes no stored hour: the migration must also mark every hour
+- **Changing `tool_of`, `model_class` or `sum_hour`** changes no stored hour: the migration must also mark every hour
   (`INSERT INTO usage.hourly_dirty SELECT DISTINCT date_trunc('hour', ts, 'UTC') FROM usage.records`) and refresh. `TRUNCATE` fires no mark.
 - **`effort`** is what the request asked for; `default` is a text call that named none (the model's own default ran). NULL: a path without an
   effort (audio, images, embeddings, decisions), or a row older than its source's capture (Claude Code mid-October 2026, the gateway

@@ -117,6 +117,18 @@ describePg('hourly cube', () => {
     expect(Number((await db`SELECT sum(calls)::int AS n FROM usage.records_cube`)[0].n)).toBe(2)
   })
 
+  test('a range read sums only the marked hours inside it', async () => {
+    for (const h of ['08', '09', '10']) await insert({ id: h, ts: `2026-12-01T${h}:05:00Z` })
+    const plan =
+      await db`EXPLAIN (ANALYZE, FORMAT TEXT) SELECT sum(calls) FROM usage.records_cube WHERE hour >= '2026-12-01T10:00:00Z'`
+    const text = plan.map((r: Record<string, string>) => r['QUERY PLAN']).join('\n')
+    expect(text).not.toContain('Function Scan')
+    expect(text).toContain('One-Time Filter')
+    const [row] =
+      await db`SELECT sum(calls)::int AS n FROM usage.records_cube WHERE hour >= '2026-12-01T10:00:00Z'`
+    expect(row.n).toBe(1)
+  })
+
   test('a refresh during an open write does not lose the write', async () => {
     await insert({ id: 'a', ts: '2026-12-01T10:05:00Z' })
     let release = () => {}
