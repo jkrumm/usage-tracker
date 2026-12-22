@@ -848,7 +848,8 @@ describe('claude-code two-root collector', () => {
         line('r1b', 's1', 7, { type: 'user' }) +
         line('a3', 'r1b', 9, reply('first')) +
         line('r2', 'a3', 20, { type: 'user' }) +
-        line('b1', 'r2', 27, reply('second')) +
+        line('n1', 'r2', 27, { type: 'attachment' }) +
+        line('b1', 'n1', 27, reply('second')) +
         line('b2', 'b1', 28, reply('second')),
     )
     setSyncOverrideForTest(async () => ({

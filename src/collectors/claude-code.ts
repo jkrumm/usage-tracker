@@ -308,6 +308,7 @@ function attribution(obj: AssistantLine, ctx: LineContext): Record<string, unkno
 
 /** One transcript line as a duration needs it: when, after which line, and for a reply which request it belongs to. */
 interface ChainLink {
+  type: string | undefined
   timestamp: string
   parentUuid: string | null
   request: string | null
@@ -331,6 +332,7 @@ function buildChain(lines: string[]): Chain {
       const obj = JSON.parse(line) as AssistantLine
       if (!obj.uuid || !obj.timestamp) continue
       chain.set(obj.uuid, {
+        type: obj.type,
         timestamp: obj.timestamp,
         parentUuid: obj.parentUuid ?? null,
         request: requestOf(obj),
@@ -345,7 +347,8 @@ function buildChain(lines: string[]): Chain {
 /**
  * From the line that asked for the reply to this line. A reply is several lines chained to each other, and a tool result
  * can sit between two of them (tools start while the reply still streams), so the walk goes up past every earlier line of
- * the same request; measured to the direct parent alone, a reply that took a minute read as a few milliseconds.
+ * the same request; measured to the direct parent alone, a reply that took a minute read as a few milliseconds. An
+ * attachment is no start either: some are written when the reply arrives and carry its timestamp.
  */
 function requestDurationMs(obj: AssistantLine, chain: Chain): number | null {
   const request = requestOf(obj)
@@ -356,6 +359,8 @@ function requestDurationMs(obj: AssistantLine, chain: Chain): number | null {
     if (at.request !== null) trigger = parent
     at = parent
   }
+  while (trigger?.type === 'attachment')
+    trigger = trigger.parentUuid ? chain.get(trigger.parentUuid) : undefined
   if (!trigger || !obj.timestamp) return null
   const delta = Date.parse(obj.timestamp) - Date.parse(trigger.timestamp)
   return Number.isFinite(delta) && delta >= 0 ? delta : null
