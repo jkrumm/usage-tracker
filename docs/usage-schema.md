@@ -64,7 +64,7 @@ Writers upsert on that key.
   `max` and `api_credit` rows only), `api_key` (IU key id, `api_key` rows only), `machine`, `outcome` (`ok`|`error`).
 - What ran: `lane`, `lane_detail jsonb`, `effort`, `issue_id`, `run_id`.
 - Five token kinds, separate columns: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_5m_tokens`,
-  `cache_write_1h_tokens`; plus `reasoning_tokens` (billed at the output rate *in addition* to `output_tokens`) and `duration_ms` (a Claude Code reply: from the line that asked for it to its last line; rows before 2026-12-16 hold a wrong, far too small value and the cube does not count them).
+  `cache_write_1h_tokens`; plus `reasoning_tokens` (billed at the output rate *in addition* to `output_tokens`) and `duration_ms` (a Claude Code reply: from the line that asked for it to its last line; most rows before 2026-12-22 11:00 UTC hold a wrong, far too small value and the cube does not count them).
 - Cost: `cost_reported_usd` (provider-stated, verbatim; NULL unless the provider stated a cost, never a placeholder 0),
   `cost_usd` (final), `cost_source` (`reported`|`prices`|`override`|`none`), `raw jsonb`.
 - Indexes: `ts`, `(model, ts)`, `session_id`, `repo`, `(account, ts)`, partial `issue_id`.
