@@ -198,9 +198,4 @@ CREATE TRIGGER duplicates_dirty_update AFTER UPDATE ON usage.record_duplicates
 CREATE TRIGGER duplicates_dirty_delete AFTER DELETE ON usage.record_duplicates
   REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION usage.mark_duplicates_dirty();
 
--- ── First fill ──────────────────────────────────────────────────────────────────────────────────────────────────
-
--- After the triggers, which hold the lock on records until this commits: no write falls between the two.
-INSERT INTO usage.hourly_dirty SELECT DISTINCT date_trunc('hour', ts, 'UTC') FROM usage.records;
-SELECT usage.refresh_hourly();
-ANALYZE usage.records_hourly;
+-- The first fill is 0035: here it would hold the triggers' lock on records, and every writer, for its whole length.

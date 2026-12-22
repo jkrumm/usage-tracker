@@ -33,7 +33,7 @@ backfill: ## Full re-scan of every source (ignores watermarks)
 ingest-iumac: ## Force-refresh the iumac mirror and run claude-code ingest only
 	bun run src/cli.ts ingest --source claude-code
 
-stats: ## Token + cost report (override: make stats BY=model SINCE=7; BY is source|model|billing|day|machine|lane|account|iu_key|repo|role|subagent_type|effort)
+stats: ## Token + cost report (override: make stats BY=model SINCE=7; BY is source|model|model_class|billing|day|machine|lane|account|iu_key|repo|role|subagent_type|effort)
 	bun run src/cli.ts stats $(if $(BY),--by $(BY)) $(if $(SINCE),--since $(SINCE))
 
 reprice: ## Re-cost stored rows against the current prices (MODEL=<name>, DRYRUN=1 reports without writing; provider-reported rows are never touched)

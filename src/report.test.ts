@@ -67,6 +67,7 @@ describePg('report (Postgres)', () => {
     expect(GROUP_BY_DIMS).toEqual([
       'source',
       'model',
+      'model_class',
       'billing',
       'day',
       'machine',
