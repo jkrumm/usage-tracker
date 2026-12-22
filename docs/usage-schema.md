@@ -71,6 +71,7 @@ Writers upsert on that key.
 
 ### sessions
 
+Indexes: `UNIQUE (source, source_session_id)`, `parent_session_id`, `issue_id`, `(repo, first_ts)`, `(lane, first_ts)`, and `split_part(source_session_id, ':', 1)` (migration 0038: a Claude session id finds its own row and its subagents').
 `lane` is the CHECKed set below, `lane_detail jsonb` holds `{subagent_type, role, workflow, step, route, surface, raw}`.
 Other columns: `parent_session_id` (self fk, deferrable, so a child may precede its parent inside one transaction),
 `account`, `billing`, `api_key`, `machine`, `model`, `effort`, `repo`, `issue_id`, `run_id`, `first_ts`, `last_ts`.
