@@ -278,8 +278,9 @@ const CONTENT = [
   'price_id',
   'raw',
 ] as const
-// A NULL from the collector never erases what the repair pass derived: repo, workspace and issue_id keep the stored value.
-const KEEP_STORED: ReadonlySet<string> = new Set(['repo', 'workspace', 'issue_id'])
+// A NULL from the collector never erases a stored value: repo, workspace and issue_id come from the repair pass, and the later
+// lines of a reply split over two reads no longer see the line that asked for it, so they have no duration.
+const KEEP_STORED: ReadonlySet<string> = new Set(['repo', 'workspace', 'issue_id', 'duration_ms'])
 const incoming = (c: string): string =>
   KEEP_STORED.has(c) ? `coalesce(EXCLUDED.${c}, t.${c})` : `EXCLUDED.${c}`
 const excluded = CONTENT.map(incoming).join(', ')

@@ -239,15 +239,11 @@ async function collectRoot(
 
     const complete = new TextDecoder().decode(chunk.subarray(0, lastNl))
     const lines = complete.split('\n')
-    // parentUuid chains a line to whatever causally preceded it (the user
-    // message that triggered a turn, or — for a turn that streamed several
-    // assistant lines — the previous one). That gap is the closest thing to a
-    // per-request latency the transcript records, so it's built once per
-    // chunk and used below for duration_ms. A parent from an earlier,
-    // already-offset-consumed chunk (the first line after a resume) simply
-    // isn't in the map, and that one record's duration falls back to null.
-    const timestamps = buildTimestampMap(lines)
-    const ctx: LineContext = { machine, timestamps, file, environment: opts.environment ?? null }
+    // parentUuid chains a line to whatever preceded it. The gap from the line that asked for a reply to the reply's last
+    // line is the closest thing to a request's duration the transcript records (requestDurationMs). A chain that leaves
+    // this chunk (the first lines after a resume) has no start, and that record's duration is null.
+    const chain = buildChain(lines)
+    const ctx: LineContext = { machine, chain, file, environment: opts.environment ?? null }
     for (const line of lines) {
       const rec = parseLine(line, ctx)
       if (rec) records.push(rec)
@@ -259,10 +255,10 @@ async function collectRoot(
   }
 }
 
-/** What parseLine needs besides the line: the host, the chunk's uuid -> timestamp map, the file (for its meta sidecar). */
+/** What parseLine needs besides the line: the host, the chunk's lines by uuid, the file (for its meta sidecar). */
 interface LineContext {
   machine: string | null
-  timestamps: Map<string, string>
+  chain: Chain
   file: string
   /** The Claude Code environment this file belongs to, null for the local and mirror roots. */
   environment: EnvironmentRoot | null
@@ -310,24 +306,53 @@ function attribution(obj: AssistantLine, ctx: LineContext): Record<string, unkno
   return out
 }
 
-function buildTimestampMap(lines: string[]): Map<string, string> {
-  const map = new Map<string, string>()
+/** One transcript line as a duration needs it: when, after which line, and for a reply which request it belongs to. */
+interface ChainLink {
+  timestamp: string
+  parentUuid: string | null
+  request: string | null
+}
+type Chain = ReadonlyMap<string, ChainLink>
+
+/** What groups the several lines of one reply (thinking, text, each tool call). */
+const requestOf = (obj: Pick<AssistantLine, 'type' | 'requestId' | 'message'>): string | null =>
+  obj.type === 'assistant' ? (obj.requestId ?? obj.message?.id ?? null) : null
+
+function buildChain(lines: string[]): Chain {
+  const chain = new Map<string, ChainLink>()
   for (const line of lines) {
     if (!line) continue
     try {
-      const obj = JSON.parse(line) as { uuid?: string; timestamp?: string }
-      if (obj.uuid && obj.timestamp) map.set(obj.uuid, obj.timestamp)
+      const obj = JSON.parse(line) as AssistantLine
+      if (!obj.uuid || !obj.timestamp) continue
+      chain.set(obj.uuid, {
+        timestamp: obj.timestamp,
+        parentUuid: obj.parentUuid ?? null,
+        request: requestOf(obj),
+      })
     } catch {
       continue
     }
   }
-  return map
+  return chain
 }
 
-function computeDurationMs(obj: AssistantLine, timestamps: Map<string, string>): number | null {
-  const parentTs = obj.parentUuid ? timestamps.get(obj.parentUuid) : undefined
-  if (!parentTs || !obj.timestamp) return null
-  const delta = Date.parse(obj.timestamp) - Date.parse(parentTs)
+/**
+ * From the line that asked for the reply to this line. A reply is several lines chained to each other, and a tool result
+ * can sit between two of them (tools start while the reply still streams), so the walk goes up past every earlier line of
+ * the same request; measured to the direct parent alone, a reply that took a minute read as a few milliseconds.
+ */
+function requestDurationMs(obj: AssistantLine, chain: Chain): number | null {
+  const request = requestOf(obj)
+  let trigger = obj.parentUuid ? chain.get(obj.parentUuid) : undefined
+  // Up to the previous reply: everything between two replies is input.
+  for (let at = trigger; at && (at.request === null || at.request === request);) {
+    const parent = at.parentUuid ? chain.get(at.parentUuid) : undefined
+    if (at.request !== null) trigger = parent
+    at = parent
+  }
+  if (!trigger || !obj.timestamp) return null
+  const delta = Date.parse(obj.timestamp) - Date.parse(trigger.timestamp)
   return Number.isFinite(delta) && delta >= 0 ? delta : null
 }
 
@@ -368,7 +393,7 @@ function stampLane(
 }
 
 function parseLine(line: string, ctx: LineContext): UsageRecord | null {
-  const { machine, timestamps } = ctx
+  const { machine, chain } = ctx
   if (!line) return null
   let obj: AssistantLine
   try {
@@ -406,7 +431,7 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       reasoningTokens: 0,
-      durationMs: computeDurationMs(obj, timestamps),
+      durationMs: requestDurationMs(obj, chain),
       outcome: 'error',
       machine,
       raw: {
@@ -450,7 +475,7 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
     // text — see the AssistantLine.message.usage.output_tokens_details field
     // comment and the evidence quoted above.
     reasoningTokens: usage.output_tokens_details?.thinking_tokens ?? 0,
-    durationMs: computeDurationMs(obj, timestamps),
+    durationMs: requestDurationMs(obj, chain),
     machine,
     raw: {
       sessionId: obj.sessionId,
