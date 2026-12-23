@@ -424,7 +424,7 @@ line's `uuid`, the Skill `tool_use` id, or `tool:<tool_use id>` for a tool call.
   source_session_id, lane, repo, issue_id, ts, name, outcome` (`ok` | `error`), `error_kind` (NULL for ok), `size_chars`. A call
   without a result yet (an interrupted session) is not listed. This is the factory role's reader of tool outcomes;
   `session_events` itself stays closed to it.
-- `usage.lane_signals`, grain `(source, lane, day UTC)`: the same token sums and `cache_hit_ratio` recomputed from the sums
+- `usage.lane_signals`, grain `(source, lane, day UTC)`: the same token sums (`output_tokens` includes reasoning) and `cache_hit_ratio` recomputed from the sums
   (never an average of ratios) over the *records* by the record's own lane (a subagent request inside an interactive session
   counts for `subagent`), plus `compactions`, `skill_calls`, `skill_chars` of the events by the lane of their session and
   the event's UTC day. Full join: a lane/day with only events appears with zero tokens and a NULL ratio. An event whose
