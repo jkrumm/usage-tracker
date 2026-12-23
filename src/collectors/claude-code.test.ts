@@ -685,7 +685,7 @@ describe('claude-code two-root collector', () => {
     })
   })
 
-  test('reads the provider-reported thinking token count off usage.output_tokens_details', async () => {
+  test('splits the nested thinking tokens out of output_tokens', async () => {
     const line = `${JSON.stringify({
       type: 'assistant',
       requestId: 'thinking-req',
@@ -696,8 +696,8 @@ describe('claude-code two-root collector', () => {
         model: 'claude-sonnet-5',
         usage: {
           input_tokens: 10,
-          output_tokens: 500,
-          output_tokens_details: { thinking_tokens: 187 },
+          output_tokens: 994,
+          output_tokens_details: { thinking_tokens: 764 },
         },
       },
     })}\n`
@@ -712,7 +712,9 @@ describe('claude-code two-root collector', () => {
     const result = await claudeCodeCollector.collect({ cursor: null, full: true, log })
 
     const record = result.records.find((r) => r.sourceId === 'thinking-req')
-    expect(record?.reasoningTokens).toBe(187)
+    expect(record?.outputTokens).toBe(230)
+    expect(record?.reasoningTokens).toBe(764)
+    expect(record?.raw).toHaveProperty('nestedReasoningSplit', true)
   })
 
   test('a response with no thinking usage defaults reasoningTokens to 0', async () => {

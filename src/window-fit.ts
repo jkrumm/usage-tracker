@@ -15,12 +15,12 @@ export const FAMILY_SQL = (r: string) =>
   `coalesce(substring(${r}.model from '^claude-([a-z]+)'), ${r}.model, '(unknown)')`
 
 /**
- * Price-shaped weights, per million tokens: input 1, output 5, 5 min cache write 1.25, 1 h cache write 2, cache read 0.1.
+ * Price-shaped weights, per million tokens: input 1, output (reasoning included) 5, 5 min cache write 1.25, 1 h cache write 2, cache read 0.1.
  * The ratios of the catalog's list prices (docs/usage-schema.md §Prices), so a family's fitted weight reads as "points per
  * million input-token equivalents" and a window that followed API prices would give every family the same figure.
  */
 const WEIGHTED_TOKENS_SQL = (r: string) =>
-  `(${r}.input_tokens + 5 * ${r}.output_tokens + 1.25 * ${r}.cache_write_5m_tokens + 2 * ${r}.cache_write_1h_tokens + 0.1 * ${r}.cache_read_tokens) / 1e6`
+  `(${r}.input_tokens + 5 * (${r}.output_tokens + ${r}.reasoning_tokens) + 1.25 * ${r}.cache_write_5m_tokens + 2 * ${r}.cache_write_1h_tokens + 0.1 * ${r}.cache_read_tokens) / 1e6`
 
 /** The family every other family's weight is stated against (the middle tier). */
 export const REFERENCE_FAMILY = 'sonnet'

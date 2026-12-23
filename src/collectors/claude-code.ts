@@ -155,7 +155,11 @@ export const claudeCodeCollector: Collector = {
     const sync = await (syncOverrideForTest ?? ctx.syncIumac ?? (() => syncIumac(ctx.log)))()
     if (!sync.ok) ctx.log.warn(`claude-code: ${sync.note}`)
 
-    await collectRoot(localProjectsDir(), offsets, records, events, null, { advanceOffsets: true })
+    const warn = (message: string): void => ctx.log.warn(message)
+    await collectRoot(localProjectsDir(), offsets, records, events, null, {
+      advanceOffsets: true,
+      warn,
+    })
 
     // If the mirror doesn't exist at all (first run, or sync never succeeded
     // once), there's nothing to walk — skip it rather than treat a missing
@@ -175,7 +179,10 @@ export const claudeCodeCollector: Collector = {
       // corrected billing — the repo's reconcile-by-upsert property doing
       // the work instead of the collector having to be clever.
       const advanceOffsets = sync.logsOk || hasMirroredLogs()
-      await collectRoot(iumacProjectsDir(), offsets, records, events, machine, { advanceOffsets })
+      await collectRoot(iumacProjectsDir(), offsets, records, events, machine, {
+        advanceOffsets,
+        warn,
+      })
     }
 
     // A Claude Code environment (claude-environments.ts): local files, every record stamped with its lane and account.
@@ -187,6 +194,7 @@ export const claudeCodeCollector: Collector = {
       await collectRoot(env.projectsDir, offsets, records, events, null, {
         advanceOffsets: true,
         environment: env,
+        warn,
       })
     }
 
@@ -226,7 +234,11 @@ async function collectRoot(
   records: UsageRecord[],
   events: SessionEvent[],
   machine: string | null,
-  opts: { advanceOffsets: boolean; environment?: EnvironmentRoot },
+  opts: {
+    advanceOffsets: boolean
+    warn: (message: string) => void
+    environment?: EnvironmentRoot
+  },
 ): Promise<void> {
   const files = await walkJsonlFiles(root)
   for (const file of files) {
@@ -243,7 +255,13 @@ async function collectRoot(
     // line is the closest thing to a request's duration the transcript records (requestDurationMs). A chain that leaves
     // this chunk (the first lines after a resume) has no start, and that record's duration is null.
     const chain = buildChain(lines)
-    const ctx: LineContext = { machine, chain, file, environment: opts.environment ?? null }
+    const ctx: LineContext = {
+      machine,
+      chain,
+      file,
+      environment: opts.environment ?? null,
+      warn: opts.warn,
+    }
     for (const line of lines) {
       const rec = parseLine(line, ctx)
       if (rec) records.push(rec)
@@ -257,6 +275,7 @@ async function collectRoot(
 
 /** What parseLine needs besides the line: the host, the chunk's lines by uuid, the file (for its meta sidecar). */
 interface LineContext {
+  warn: (message: string) => void
   machine: string | null
   chain: Chain
   file: string
@@ -470,6 +489,17 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
   const sourceId = obj.requestId ?? obj.uuid ?? `${obj.sessionId}:${obj.message?.id}`
   if (!sourceId) return null
 
+  // Thinking tokens are a detail NESTED inside output_tokens, and the record contract is additive
+  // (usage.compute_cost adds reasoning to output), so they are split out here, as codex and hermes do.
+  const thinking = usage.output_tokens_details?.thinking_tokens ?? 0
+  const output = (usage.output_tokens ?? 0) - thinking
+  if (output < 0) {
+    ctx.warn(
+      `claude-code: ${sourceId} thinking_tokens (${thinking}) exceeds output_tokens ` +
+        `(${usage.output_tokens ?? 0}) — clamped, this row under-reports`,
+    )
+  }
+
   const record: UsageRecord = {
     sourceId,
     grain: 'message',
@@ -477,20 +507,22 @@ function parseLine(line: string, ctx: LineContext): UsageRecord | null {
     model: obj.message?.model ?? null,
     project: obj.cwd ?? null,
     inputTokens: usage.input_tokens ?? 0,
-    outputTokens: usage.output_tokens ?? 0,
+    outputTokens: Math.max(0, output),
     cacheReadTokens: usage.cache_read_input_tokens ?? 0,
     cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
     cacheWrite1hTokens: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
     // Provider-reported, not derived from the transcript's thinking-block
     // text — see the AssistantLine.message.usage.output_tokens_details field
     // comment and the evidence quoted above.
-    reasoningTokens: usage.output_tokens_details?.thinking_tokens ?? 0,
+    reasoningTokens: thinking,
     durationMs: requestDurationMs(obj, chain),
     machine,
     raw: {
       sessionId: obj.sessionId,
       messageId: obj.message?.id,
       serviceTier: usage.service_tier,
+      // Marks a row whose output_tokens excludes the thinking: migration 0040 splits the unmarked ones.
+      ...(thinking > 0 ? { nestedReasoningSplit: true } : {}),
       entrypoint: obj.entrypoint ?? null,
       ...attribution(obj, ctx),
     },

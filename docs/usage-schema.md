@@ -64,7 +64,7 @@ Writers upsert on that key.
   `max` and `api_credit` rows only), `api_key` (IU key id, `api_key` rows only), `machine`, `outcome` (`ok`|`error`).
 - What ran: `lane`, `lane_detail jsonb`, `effort`, `issue_id`, `run_id`.
 - Five token kinds, separate columns: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_5m_tokens`,
-  `cache_write_1h_tokens`; plus `reasoning_tokens` (billed at the output rate *in addition* to `output_tokens`) and `duration_ms` (a Claude Code reply: from the line that asked for it to its last line; most rows before 2026-12-22 11:00 UTC hold a wrong, far too small value and the cube does not count them).
+  `cache_write_1h_tokens`; plus `reasoning_tokens` (billed at the output rate *in addition* to `output_tokens`; a provider that reports reasoning nested inside its output count, as Anthropic, OpenAI and Hermes do, has it split out by the collector, and every reader of output volume adds the two) and `duration_ms` (a Claude Code reply: from the line that asked for it to its last line; most rows before 2026-12-22 11:00 UTC hold a wrong, far too small value and the cube does not count them).
 - Cost: `cost_reported_usd` (provider-stated, verbatim; NULL unless the provider stated a cost, never a placeholder 0),
   `cost_usd` (final), `cost_source` (`reported`|`prices`|`override`|`none`), `raw jsonb`.
 - Indexes: `ts`, `(model, ts)`, `session_id`, `repo`, `(account, ts)`, partial `issue_id`.
@@ -461,7 +461,7 @@ nothing stored; the cost-weighted attribution itself is unchanged and the fit is
   (`window_quiet_intervals`, migration 0026: same readings and bounds, `delta_pct = 0`; dropping them would leave only stretches with points and inflate every
   slope), are summed into 3 h bins per account and window (`y` = points moved); the Max records inside each interval give the bin's weighted Mtok per family. A bin with no Max record is left out (the
   residual line of `window` already counts it); a family with no tokens in the period has no column.
-- **Weighted Mtok** = (input + 5 x output + 1.25 x 5 m cache write + 2 x 1 h cache write + 0.1 x cache read) / 1e6: the ratios of the
+- **Weighted Mtok** = (input + 5 x (output + reasoning) + 1.25 x 5 m cache write + 2 x 1 h cache write + 0.1 x cache read) / 1e6: the ratios of the
   catalog's list prices, so a window that followed API prices would give every family the same figure, and one that counted tokens alike
   would weigh cache reads like input.
 - **Model.** Least squares through the origin, one column per family (`claude-<family>-...`): `y = sum over families of weight x weighted Mtok`.

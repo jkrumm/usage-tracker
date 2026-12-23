@@ -140,7 +140,7 @@ export async function unpricedMaxModels(
   const since = new Date((opts.now ?? new Date()).getTime() - UNPRICED_DAYS * 86_400_000)
   const rows = await sql`
     SELECT coalesce(model, '(unknown)') AS model, count(*)::int AS rows,
-           sum(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
+           sum(input_tokens + output_tokens + reasoning_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
     FROM usage.records
     WHERE billing = 'max' AND cost_usd IS NULL AND ts >= ${since.toISOString()}::timestamptz
       AND coalesce(model, '') <> ${NOT_A_MODEL}
@@ -602,7 +602,7 @@ export async function attributionHealth(
   const since = new Date((opts.now ?? new Date()).getTime() - ATTRIBUTION_DAYS * 86_400_000)
   const byRepo = await sql`
     SELECT repo, count(*)::int AS rows,
-           sum(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
+           sum(input_tokens + output_tokens + reasoning_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
     FROM usage.records_unique WHERE ts >= ${since.toISOString()}::timestamptz GROUP BY repo`
   let total = 0
   let nullTokens = 0
@@ -619,7 +619,7 @@ export async function attributionHealth(
     ? (
         (await sql`
         SELECT source || ' | ' || coalesce(regexp_replace(project_raw, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>', 'g'), '(null)') AS shape,
-               sum(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
+               sum(input_tokens + output_tokens + reasoning_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens)::float8 AS tokens
         FROM usage.records_unique WHERE repo IS NULL AND ts >= ${since.toISOString()}::timestamptz
         GROUP BY 1 ORDER BY 2 DESC LIMIT 8`) as Array<{ shape: string; tokens: number }>
       ).map((s) => ({
