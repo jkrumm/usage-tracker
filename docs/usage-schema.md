@@ -416,7 +416,7 @@ line's `uuid`, the Skill `tool_use` id, or `tool:<tool_use id>` for a tool call.
 **Views.**
 - `usage.session_signals`, one row per `sessions` row: `session_id, source, source_session_id, lane, account, repo, issue_id,
   effort, parent_session_id, first_ts, last_ts`; `input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens,
-  cache_write_1h_tokens` summed from its records; `cache_hit_ratio` = `cache_read / (input + cache_read + cache_write_5m +
+  cache_write_1h_tokens` summed from its records (`output_tokens` here includes `reasoning_tokens`, 0041: the model's whole output); `cache_hit_ratio` = `cache_read / (input + cache_read + cache_write_5m +
   cache_write_1h)`, NULL when the denominator is 0; `compactions`, `skill_calls`, `skill_chars`, `tool_calls` (0, never NULL, when none;
   a call without a size adds a call and no chars; `tool_calls` counts every tool call of the session itself, a Skill call included, a subagent's in its own row). A subagent is a session of its own; a tree's figure is the sum over a
   session and its children.

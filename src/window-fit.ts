@@ -338,7 +338,7 @@ export function formatFit(rows: WeightRow[], opts: { days: number }): string {
     lines.push('')
   }
   lines.push(
-    'pts/Mtok = points of the window per weighted million tokens (input + 5 x output + 1.25 x 5 m cache write + 2 x 1 h cache write + 0.1 x cache read);',
+    'pts/Mtok = points of the window per weighted million tokens (input + 5 x (output + reasoning) + 1.25 x 5 m cache write + 2 x 1 h cache write + 0.1 x cache read);',
     'least squares through the origin on 3 h bins, 90% bootstrap interval, seeded. A window that followed list prices would show every family alike.',
     'Families that always run together cannot be told apart: their intervals are wide or undetermined.',
   )
