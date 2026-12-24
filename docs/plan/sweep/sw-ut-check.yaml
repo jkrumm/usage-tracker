@@ -15,7 +15,7 @@ facts:
   change: |-
     Pass --timeout 30000 in RUN_TESTS. In src/ingest.test.ts point HOME at the temporary directory and the account registry at a missing file. Move the hooks into the database blocks, and migrate in a beforeAll in schema.test.ts.
   acceptance: |-
-    make check passes three times in a row in a test slot, and the ship gives the seconds of the test step before and after. No test opens a file under the real home directory.
+    make check passes three times in a row in a test slot, and the ship gives the seconds of the test step before and after. A test in src/ingest.test.ts shows claudeEnvironmentRoots() and loadPlatformAccounts() both returning [] under the suite's environment (red today on the mini). Reads through os.homedir(), which HOME does not move, stay; change no source file for them.
   decided: |-
     30 s, as basalt-server has it: the sweep's.
   not: |-
