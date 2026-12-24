@@ -1,0 +1,24 @@
+title: "The ingest rebuilds hourly what nobody reads every 15 minutes"
+kind: chore
+prio: 30
+after: [sw-ut-batches]
+paths:
+  - "src/ingest.ts"
+  - "src/machine.ts"
+  - "launchd/install-quota-agent.sh"
+  - "src/collectors/email-gateway.ts"
+  - "src/collectors/claude-code.ts"
+facts:
+  why: |-
+    Over 8 days the ingest took 18,982 s. 2,607 s of it rebuild the window share from all history on every run, though its readers cache for 15 minutes; 687 s are ssh calls to the VPS for a handful of rows. The quota job runs every minute and starts system_profiler each time only to label a row. Offsets of deleted transcripts are kept for ever in the cursor.
+  what: |-
+    Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/ingest.ts:233-245 (window share; credit and repair beside it are hourly), docs/usage-schema.md:344-346 (the 15 minute bound), src/AGENTS.md; src/collectors/email-gateway.ts:159-231; src/machine.ts:19-45 with src/collectors/claude-quota.ts:177 and launchd/install-quota-agent.sh:55-85; src/collectors/claude-code.ts:148-209 (offsets).
+  change: |-
+    Run the window share and the email-gateway poll hourly through collector_state, as repair does; a failed refresh retries on the next run. Let the installer render USAGE_MACHINE with exactly the label of today. Drop offsets of files a completed walk no longer finds.
+  acceptance: |-
+    The ship gives the seconds of ten runs before and after from the usage.ingest spans. A test on each throttle: a failure retries, --full and --source ignore it. The label in the next quota row equals the last one. make check passes.
+  decided: |-
+    The window share may lag an hour: the sweep's. The documented bound changes in the same commit.
+  not: |-
+    The one-minute quota cadence is settled (issue_6401). Offsets of roots that were not walked stay. A throttled poll never turns a down state into ok.

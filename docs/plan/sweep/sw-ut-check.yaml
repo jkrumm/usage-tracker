@@ -1,0 +1,22 @@
+title: "The database tests stop failing on a loaded host"
+kind: bug
+prio: 30
+paths:
+  - "Makefile"
+  - "src/ingest.test.ts"
+  - "src/collectors/account-picks.test.ts"
+  - "src/health.test.ts"
+facts:
+  why: |-
+    make check was red 16 times in 14 days, with whole database suites failing at once on a clean commit. bun's default limit is 5 s a test, and 41 files create and migrate a database inside their first test. That the limit is the cause is inferred: the records hold no messages. src/ingest.test.ts also reads the real transcripts of the host, because HOME is not replaced (33 files, 282 MB).
+  what: |-
+    Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    Makefile:27-29 (RUN_TESTS); src/pg/fixture.ts:25-33; src/ingest.test.ts:22-29 and :71-100 with src/claude-environments.ts:94-99; file-level database hooks in src/collectors/account-picks.test.ts:25-37 and src/health.test.ts:22-24 that make pure tests wait for Postgres; src/pg/schema.test.ts:12-44 (tests that need an earlier one).
+  change: |-
+    Pass --timeout 30000 in RUN_TESTS. In src/ingest.test.ts point HOME at the temporary directory and the account registry at a missing file. Move the hooks into the database blocks, and migrate in a beforeAll in schema.test.ts.
+  acceptance: |-
+    make check passes three times in a row in a test slot, and the ship gives the seconds of the test step before and after. No test opens a file under the real home directory.
+  decided: |-
+    30 s, as basalt-server has it: the sweep's.
+  not: |-
+    The two wall-clock assertions (src/pg/writer.test.ts:835 and the one in src/credit/credit.test.ts) stay: neither was ever red. --parallel=4 stays.

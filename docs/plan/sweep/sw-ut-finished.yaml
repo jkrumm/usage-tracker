@@ -1,0 +1,31 @@
+title: "The finished backfill, the state import and the price seed leave the repo"
+kind: chore
+prio: 0
+seat:
+  tier: opus
+  effort: medium
+  why: "Seat: opus because the deletion of about 3,200 lines reaches into the writer whose SQL must stay as it is"
+after: [sw-ut-check, sw-ut-cadence, sw-ut-strict-input]
+paths:
+  - "scripts"
+  - "src/backfill.ts"
+  - "src/backfill-state.ts"
+  - "src/prices/history.ts"
+  - "src/pg/writer.ts"
+  - "src/collectors/litellm.ts"
+facts:
+  why: |-
+    Three one-time loads are done and still shipped, about 3,000 lines with tests. The backfill cannot run again: argo dropped its source table. The writer keeps two options only for it. The litellm collector reads a log nobody has written since the bridge was retired.
+  what: |-
+    Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    scripts/backfill-argo.ts, scripts/backfill-proof.ts, scripts/import-sqlite-state.ts, src/backfill.ts, src/backfill-state.ts and their tests; src/prices/history.ts, src/prices/history.test.ts, src/prices/git-history.test.ts, the prices-seed-history verb in src/pg/cli.ts; src/collectors/litellm.ts with src/collectors/index.ts:44; the targets in Makefile:98-117; src/cli.ts:58 and :105.
+    src/pg/writer.ts:40-63, :123-139, :290-386 and :456-495 (preclassified, insertOnly), src/pg/writer.test.ts:844-1030; src/report.test.ts:99-112 seeds through that path and needs direct SQL.
+    Text: docs/gotchas/ingest-and-reports.md:41-55, docs/gotchas/schema-and-attribution.md:26, docs/usage-schema.md:203-210, :678 and :775, docs/collectors.md:420-433, README.md:22, REVIEW.md:6, src/pg/writer.ts:13-18.
+  change: |-
+    Delete them. A new migration removes the collector_state row of litellm, as 0029 did for others; agent-workflows vendors migrations/pg and has a drift test, so the ship names the new file.
+  acceptance: |-
+    The SQL text of the normal upsert is byte-identical (the ship shows the comparison). No tracked file names a deleted module. make check passes; the ship states the lines removed.
+  decided: |-
+    litellm goes although docs/collectors.md says it stays: the sweep's; its stored rows stay.
+  not: |-
+    Applied migrations, usage.db, docs/backfill, scripts/restamp-claude-code.ts and the bridge cutoff in claude-code stay. No price row is deleted. The codex, astra and feuer collectors are the owner's question.

@@ -1,0 +1,25 @@
+title: "A large backlog is ingested in batches, so a killed run keeps what it wrote"
+kind: bug
+prio: 30
+seat:
+  tier: opus
+  effort: medium
+  why: "Seat: opus because the cursor, the records, the events and the session lines must advance together in the collector every figure rests on"
+paths:
+  - "src/ingest.ts"
+  - "src/collectors/claude-code.ts"
+  - "src/types.ts"
+facts:
+  why: |-
+    On 2026-12-24 four runs in a row were killed at the 600 s deadline (21:46 to 23:04 UTC), and since 21:20 no usage was stored. The claude-code collector holds the whole backlog in memory and saves its cursor once, at the end, so each run starts again: 1,751 new transcripts, 3.67 GB. Which part used the 600 s is not proven; the first run was still in the mirror sync at 589 s.
+  what: |-
+    Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/ingest.ts:112-117 (the known limitation), :426-441 (write, then cursor), :310-324 (backfillEvents collects with a null cursor); src/collectors/claude-code.ts:148-209 (collect) and :244-272 (collectRoot); docs/gotchas/ingest-and-reports.md:67-69; src/cli.ts:227-236 (result lines print only at the end).
+  change: |-
+    Let a collector hand over a batch after a bounded number of new bytes: session lines, records, events, then the cursor of exactly those files. Print one line when a collector or pass starts, and its result line when it ends, so a killed run names where it stood.
+  acceptance: |-
+    A test that aborts after the second batch: the next run starts behind it, and the final rows equal those of one uninterrupted run. After the deploy, three scheduled runs in a row end with rc 0, and the ship gives their seconds and the peak memory against a run before. make check passes.
+  decided: |-
+    Batches by bytes, for claude-code only: the sweep's.
+  not: |-
+    Offsets move only after their rows and events are stored, and stay withheld for the mirror as now. backfillEvents writes no record and no cursor. The run summary line, the exit codes and the 600 s deadline stay.

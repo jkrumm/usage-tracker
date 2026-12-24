@@ -1,0 +1,23 @@
+title: "A mistyped flag stops the command, and a refused key is no longer a healthy run"
+kind: bug
+prio: 20
+paths:
+  - "src/cli.ts"
+  - "src/pg/cli.ts"
+  - "src/credit/index.ts"
+  - "src/credit/admin-api.ts"
+  - "tools/iu-portal/api.ts"
+facts:
+  why: |-
+    reprice --dryrun writes, because an unknown flag is ignored; repair and pin do the same. A refused Admin key or a broken key registry stores the credit pass as ok, so make verify stays green. The published 31-day series always starts with a zero: 30 days are fetched. A portal that drops while its answer is read counts as a parse error, not as unreachable.
+  what: |-
+    Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    src/cli.ts:159-202, :213-214, :308-359, src/pg/cli.ts:27-38; src/credit/index.ts:56-69 and :240-245; tools/iu-portal/latest.ts:72 with tools/iu-portal/api.ts:19 and :36-47, tools/iu-portal/api.test.ts:11-29.
+  change: |-
+    Refuse every flag a command does not know, with exit 2 before anything connects, for the Postgres commands too. Count a 401, a 403 and an unreadable registry as errors of the credit pass. Fetch 31 days for the daily series. Read the body inside the try that says unreachable.
+  acceptance: |-
+    Tests: reprice --dryrun exits 2 and writes nothing, a 401 makes the pass an error, a timeout does not, the first of 31 days carries its value, a body that breaks off is unreachable. make check passes.
+  decided: |-
+    Timeouts and 5xx stay quiet skips, so one slow answer does not turn verify red: the sweep's.
+  not: |-
+    The shape of latest.json (31 entries, schema 1) and the exit codes of a normal run stay.
