@@ -20,11 +20,11 @@ facts:
     Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     scripts/backfill-argo.ts, scripts/backfill-proof.ts, scripts/import-sqlite-state.ts, src/backfill.ts, src/backfill-state.ts and their tests; src/prices/history.ts, src/prices/history.test.ts, src/prices/git-history.test.ts, the prices-seed-history verb in src/pg/cli.ts; src/collectors/litellm.ts with src/collectors/index.ts:44; the targets in Makefile:98-117; src/cli.ts:58 and :105.
     src/pg/writer.ts:40-63, :123-139, :290-386 and :456-495 (preclassified, insertOnly), src/pg/writer.test.ts:844-1030; src/report.test.ts:99-112 seeds through that path and needs direct SQL.
-    Text: docs/gotchas/ingest-and-reports.md:41-55, docs/gotchas/schema-and-attribution.md:26, docs/usage-schema.md:203-210, :678 and :775, docs/collectors.md:420-433, README.md:22, REVIEW.md:6, src/pg/writer.ts:13-18.
+    Text: docs/gotchas/ingest-and-reports.md:41-55, docs/gotchas/schema-and-attribution.md:26, docs/usage-schema.md:203-210, :678 and :775, docs/collectors.md:420-433, README.md:22, REVIEW.md:6, src/AGENTS.md:6 and :54-56, src/models.ts:334-339, src/pg/writer.ts:13-18.
   change: |-
-    Delete them. A new migration removes the collector_state row of litellm, as 0029 did for others; agent-workflows vendors migrations/pg and has a drift test, so the ship names the new file.
+    Delete them. A new migration removes the collector_state row of litellm, as 0029 did for others; agent-workflows vendors migrations/pg and has a drift test, which goes red once the file is on master: file a signal for agent-workflows to vendor it (bun packages/testing/src/usage-migrations.ts) in the same ship.
   acceptance: |-
-    The SQL text of the normal upsert is byte-identical (the ship shows the comparison). No tracked file names a deleted module. make check passes; the ship states the lines removed.
+    The SQL text of the normal upsert is byte-identical (the ship shows the comparison). No tracked file outside docs/backfill, docs/reconciliation, docs/waves and docs/plan names a deleted module or verb. make check passes; the ship states the lines removed.
   decided: |-
     litellm goes although docs/collectors.md says it stays: the sweep's; its stored rows stay.
   not: |-

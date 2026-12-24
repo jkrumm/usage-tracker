@@ -16,10 +16,10 @@ facts:
     Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     src/ingest.ts:112-117 (the known limitation), :426-441 (write, then cursor), :310-324 (backfillEvents collects with a null cursor); src/collectors/claude-code.ts:148-209 (collect) and :244-272 (collectRoot); docs/gotchas/ingest-and-reports.md:67-69; src/cli.ts:227-236 (result lines print only at the end).
   change: |-
-    Let a collector hand over a batch after a bounded number of new bytes: session lines, records, events, then the cursor of exactly those files. Print one line when a collector or pass starts, and its result line when it ends, so a killed run names where it stood.
+    Let a collector hand over a batch after a bounded number of new bytes: session lines, records, events, then the cursor: always the whole stored offsets map with only those files advanced, under --full too. The result counts records and new rows over all batches, and "skipped" still means a note and no record in the whole run (scripts/restamp-claude-code.ts exits 1 on it). Print one line when a collector or pass starts, and its result line when it ends, so a killed run names where it stood.
   acceptance: |-
-    A test that aborts after the second batch: the next run starts behind it, and the final rows equal those of one uninterrupted run. After the deploy, three scheduled runs in a row end with rc 0, and the ship gives their seconds and the peak memory against a run before. make check passes.
+    In a test file of their own (src/ingest.test.ts belongs to sw-ut-check): a run that aborts after the second batch: the next run starts behind it, and the final rows equal those of one uninterrupted run; backfillEvents with a collector that hands over two batches writes the events of both; an empty last batch with a note reads as ok. After the deploy, three scheduled runs in a row end with rc 0, and the ship gives their seconds and the peak memory against a run before. make check passes.
   decided: |-
     Batches by bytes, for claude-code only: the sweep's.
   not: |-
-    Offsets move only after their rows and events are stored, and stay withheld for the mirror as now. backfillEvents writes no record and no cursor. The run summary line, the exit codes and the 600 s deadline stay.
+    Offsets move only after their rows and events are stored, and stay withheld for the mirror as now. backfillEvents writes no record and no cursor, and still every event. The run summary line, the exit codes and the 600 s deadline stay.
