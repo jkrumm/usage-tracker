@@ -55,6 +55,17 @@ describePg('week weights (Postgres)', () => {
     expect(by.max?.rough).toBe(false)
   })
 
+  test('two stores at once leave one open row per plan and family', async () => {
+    const sql = await db.sql()
+    await sql`DELETE FROM usage.week_weights`
+    await Promise.all([run('2026-12-10T00:00:00Z'), run('2026-12-10T00:00:01Z')])
+    const open =
+      await sql`SELECT account_kind FROM usage.week_weights WHERE valid_to IS NULL ORDER BY 1`
+    expect(open.map((r: { account_kind: string }) => r.account_kind)).toEqual(['max', 'ultra'])
+    await sql`DELETE FROM usage.week_weights`
+    await run('2026-12-10T00:00:00Z')
+  })
+
   test('a plan without a week size fails the store', async () => {
     const sql = await db.sql()
     await sql`INSERT INTO usage.account_plans (account, kind) VALUES ('z', 'max20x')`

@@ -250,7 +250,12 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
     try {
       await passSpan('week-weights', async (span) => {
         const last = await loadState(sql, WEEK_WEIGHTS_SOURCE)
-        if (last?.cursor && Date.now() - Date.parse(last.cursor) < WEEK_WEIGHTS_EVERY_MS) {
+        // A failed run retries at the next tick: its error state would otherwise stand (and fail `health`) for a week.
+        if (
+          last?.status === 'ok' &&
+          last.cursor &&
+          Date.now() - Date.parse(last.cursor) < WEEK_WEIGHTS_EVERY_MS
+        ) {
           span.setAttribute('usage.status', 'skipped')
           return
         }
