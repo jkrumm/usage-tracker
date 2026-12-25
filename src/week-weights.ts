@@ -5,7 +5,7 @@ import { fitWeights } from './window-fit.ts'
 // The stored weights behind usage.session_week_share (migration 0042): the weekly-window fit per plan and model family,
 // in percent of one Max week per million weighted tokens at the normal rate. docs/usage-schema.md §Percent of a week.
 
-/** A week of one account of the plan, in weeks of a Max account. A plan not listed gets no weight. */
+/** A week of one account of the plan, in weeks of a Max account. A plan not listed fails the store. */
 export const WEEK_UNITS: Readonly<Record<string, number>> = { max: 1, ultra: 2 }
 /** The trailing period one fit reads. */
 export const FIT_DAYS = 56
@@ -40,6 +40,11 @@ export async function storeWeekWeights(
   const from = new Date(now.getTime() - (opts.days ?? FIT_DAYS) * 86_400_000)
   const offers = opts.offers ?? OFFERS
   return sql.begin('ISOLATION LEVEL REPEATABLE READ', async (tx) => {
+    // A plan spelled another way (the CLI renamed it) would leave its accounts without a figure and say nothing.
+    const plans = (await tx`SELECT DISTINCT kind FROM usage.account_plans`) as { kind: string }[]
+    const unknown = plans.map((p) => p.kind).filter((k) => !Object.hasOwn(WEEK_UNITS, k))
+    if (unknown.length > 0)
+      throw new Error(`no week size for plan ${unknown.join(', ')}: add it to WEEK_UNITS`)
     const rows = await fitWeights(tx, {
       from,
       to: now,

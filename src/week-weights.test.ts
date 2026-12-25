@@ -55,6 +55,13 @@ describePg('week weights (Postgres)', () => {
     expect(by.max?.rough).toBe(false)
   })
 
+  test('a plan without a week size fails the store', async () => {
+    const sql = await db.sql()
+    await sql`INSERT INTO usage.account_plans (account, kind) VALUES ('z', 'max20x')`
+    await expect(run('2026-12-10T00:00:00Z')).rejects.toThrow('no week size for plan max20x')
+    await sql`DELETE FROM usage.account_plans WHERE account = 'z'`
+  })
+
   test('a border inside a session day, a missing weight and the offer factor', async () => {
     const sql = await db.sql()
     // the next fit closes the row before it, inside 2026-12-10
