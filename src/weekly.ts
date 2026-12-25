@@ -1256,7 +1256,7 @@ export function formatWeekly(report: WeeklyReport): string {
       ? '(no window movement with Max records in the week)'
       : table(
           [
-            'account',
+            'plan',
             'window',
             'family',
             'pts per weighted Mtok (90% interval)',

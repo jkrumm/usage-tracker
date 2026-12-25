@@ -57,8 +57,8 @@ quota: ## Claude account 5h/7d quota series + picker decisions (DAYS=7)
 window: ## Share of the Max 5h/7d windows (override: make window BY=lane DAYS=7 TOP=20 ACCOUNT=me; BY is session|lane|role|subagent_type|issue|repo|account|model)
 	bun run src/cli.ts window $(if $(BY),--by $(BY)) $(if $(DAYS),--days $(DAYS)) $(if $(TOP),--top $(TOP)) $(if $(ACCOUNT),--account $(ACCOUNT))
 
-window-fit: ## Measured weight of each model family on the Max windows, per account and window (override: make window-fit DAYS=7 ACCOUNT=me)
-	bun run src/cli.ts window --fit $(if $(DAYS),--days $(DAYS)) $(if $(ACCOUNT),--account $(ACCOUNT))
+window-fit: ## Measured weight of each model family on the Max windows, per plan and window (DAYS=7 ACCOUNT=me; STORE=1 stores this week's weights, DAYS only)
+	bun run src/cli.ts window --fit $(if $(STORE),--store) $(if $(DAYS),--days $(DAYS)) $(if $(ACCOUNT),--account $(ACCOUNT))
 
 sources: ## Per-collector status
 	bun run src/cli.ts sources

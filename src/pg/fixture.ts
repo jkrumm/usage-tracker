@@ -11,6 +11,8 @@ const STATE_TABLES = [
   'usage.session_env',
   'usage.quota_samples',
   'usage.account_picks',
+  'usage.account_plans',
+  'usage.week_weights',
   'usage.iu_portal_cost',
   'usage.iu_portal_total',
   'usage.session_events',

@@ -15,6 +15,8 @@ const SCRUBBED_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHRO
 
 interface AccountUsage {
   id: string
+  /** The account's plan (`max` | `ultra`); null on a CLI that does not report it. */
+  plan: string | null
   enabled: boolean
   /** False for a weekly-only plan (no five-hour limit); null on a CLI that does not report it. */
   session_limit: boolean | null
@@ -74,6 +76,7 @@ export function parseAccountUsage(raw: unknown): AccountUsage | null {
       : null
   return {
     id: r.id,
+    plan: typeof r.plan === 'string' && r.plan !== '' ? r.plan : null,
     enabled: r.enabled !== false,
     session_limit: (r.session_limit as boolean | null | undefined) ?? null,
     endpoint_ok: endpointOk,
@@ -173,6 +176,14 @@ function iso(epoch: number | null, unit: 's' | 'ms'): string | null {
 export async function collectQuota(sql: SQL, now = Date.now()): Promise<number | null> {
   const accounts = await readUsage()
   if (!accounts) return null
+
+  // The plan tells which accounts are one fit and how large their week is (usage.account_plans).
+  for (const a of accounts) {
+    if (a.plan === null) continue
+    await sql`
+      INSERT INTO usage.account_plans (account, kind) VALUES (${a.id}, ${a.plan})
+      ON CONFLICT (account) DO UPDATE SET kind = excluded.kind, seen_at = now()`
+  }
 
   const machine = currentMachine()
   const rows: Array<Record<string, unknown>> = []

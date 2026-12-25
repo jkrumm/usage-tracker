@@ -6,6 +6,10 @@ One normalized table, one pricing model, one CLI. Designed to grow: a new
 source is one collector file. `ingest` writes straight to Postgres; the
 dashboard reads the same schema.
 
+## The subscription unit
+
+`usage.session_week_share` says what a Claude session took from the subscriptions, in percent of one week of one Max account. An Ultra account's week is 2 Max weeks. The weights behind the figure are measured, without using list prices, and carry an error. A figure with an error over 25 % is marked rough, and some are far rougher than that. Usage without a weight is NULL, never zero. Details: `docs/usage-schema.md` §Percent of a week.
+
 ## What it ingests
 
 > **Retired 2026-10-29.** The `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and `audio-gateway-vps` collectors were removed with the gateways (agent-workflows posts its own usage). Their historical rows stay queryable.
@@ -89,6 +93,7 @@ make stats              # cost + tokens by source
 make stats BY=model     # by model      (also: billing, day, machine, lane, account, iu_key, repo, tool, role, subagent_type, effort)
 make stats BY=day SINCE=7
 make sources            # per-collector status, error rate, last run, last note
+make window-fit STORE=1 # store this week's model weights: usage in percent of one Max week (ingest does it weekly)
 make health             # exit 1 when a source's newest row is older than its cadence, or an ingest pass (credit, repair, window-share, account-picks) failed
 make quota              # Claude account 5h/7d quota series + picker decisions
 make billing-audit      # per-session claude-code billing vs. the live hook log

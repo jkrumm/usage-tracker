@@ -14,6 +14,7 @@ import { upsertSessionEnv } from './pg/session-env.ts'
 import { loadCursor, loadSessionEnvTable, loadState, saveCursor, saveState } from './pg/state.ts'
 import { refreshWindowShare } from './pg/window-share.ts'
 import { refreshCube } from './pg/cube.ts'
+import { storeWeekWeights } from './week-weights.ts'
 import { upsertRecords } from './pg/writer.ts'
 import { unpricedByModel, type UnpricedModel } from './report.ts'
 import { syncIumac } from './remote.ts'
@@ -29,6 +30,9 @@ const REPAIR_EVERY_MS = 3_600_000
 /** State-only key in usage.collector_state: the last good refresh of the stored window share (cursor) and the last outcome. */
 const WINDOW_SHARE_SOURCE = 'window-share'
 const WINDOW_SHARE_EVERY_MS = 3_600_000
+/** State-only key in usage.collector_state: the last weekly fit of the stored weights (cursor) and its outcome. */
+const WEEK_WEIGHTS_SOURCE = 'week-weights'
+const WEEK_WEIGHTS_EVERY_MS = 7 * 86_400_000
 /** State-only key: the last refresh of the hourly cube (src/pg/cube.ts). */
 const CUBE_SOURCE = 'cube'
 /** State-only key in usage.collector_state: the account-picks byte offset (cursor) and the last outcome of that pass. */
@@ -99,6 +103,8 @@ export interface IngestOptions {
   repair?: boolean | RepairOptions
   /** Refresh the stored usage.session_window_share (src/pg/window-share.ts): default same condition as `accounts`. */
   windowShare?: boolean
+  /** Fit and store the weights of usage.session_week_share once a week: default same condition as `accounts`. */
+  weekWeights?: boolean
   /** Store the hours this run's writes touched in the hourly cube (src/pg/cube.ts): default same condition as `accounts`. */
   cube?: boolean
   /** PUT the `claude-usage` pin to Iris (src/pin.ts): `true`, or its options (tests). Default: same condition as `accounts`. */
@@ -235,6 +241,30 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
       })
     } catch (err) {
       await recordPassError(sql, REPAIR_SOURCE, err)
+    }
+  }
+
+  // The weekly fit (usage.week_weights): after the quota pass, which knows the accounts' plans. A failure keeps the
+  // stored weights and the cursor, so the next run retries.
+  if (opts.weekWeights ?? (!opts.only && !opts.collectors)) {
+    try {
+      await passSpan('week-weights', async (span) => {
+        const last = await loadState(sql, WEEK_WEIGHTS_SOURCE)
+        if (last?.cursor && Date.now() - Date.parse(last.cursor) < WEEK_WEIGHTS_EVERY_MS) {
+          span.setAttribute('usage.status', 'skipped')
+          return
+        }
+        const startedAt = new Date().toISOString()
+        const stored = await storeWeekWeights(sql)
+        await saveState(sql, WEEK_WEIGHTS_SOURCE, {
+          cursor: startedAt,
+          status: 'ok',
+          note: `weights=${stored.length} rough=${stored.filter((w) => w.rough).length}`,
+        })
+        span.setAttribute('usage.status', 'ok')
+      })
+    } catch (err) {
+      await recordPassError(sql, WEEK_WEIGHTS_SOURCE, err)
     }
   }
 

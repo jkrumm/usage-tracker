@@ -89,17 +89,10 @@ describePg('window --fit (Postgres)', () => {
     expect(by.haiku?.determined).toBe(false)
     expect(by.haiku?.relativeToReference).toBeNull()
     expect(by.sonnet?.bins).toBe(80)
-    const [quiet] =
-      await sql`SELECT count(*)::int AS n FROM usage.window_quiet_intervals WHERE win = 'five_hour'`
-    expect(quiet?.n).toBe(20)
-    // together with the moving intervals the view covers every consecutive pair of readings once (81 readings, 80 pairs)
-    const [moving] =
-      await sql`SELECT count(*)::int AS n FROM usage.window_intervals WHERE win = 'five_hour'`
-    expect((moving?.n ?? 0) + (quiet?.n ?? 0)).toBe(80)
     expect(by.sonnet?.weightedMtok as number).toBeGreaterThan(200)
     const text = formatFit(rows, { days: 7 })
     expect(text).toMatch(/haiku\s+not determined yet \(\d+(\.\d)? weighted Mtok\)/)
-    expect(text).toContain('account a, 5h window')
+    expect(text).toContain('a, 5h window')
   })
 
   test('is repeatable, honours the account and the period, and says so when there is nothing', async () => {
@@ -110,5 +103,40 @@ describePg('window --fit (Postgres)', () => {
       await fitWeights(sql, { from: new Date('2020-01-01'), to: new Date('2020-02-01') }),
     ).toEqual([])
     expect(formatFit([], { days: 7 })).toContain('no window movement')
+  })
+})
+
+// The series of one account whose sessions report stale cached percentages, and whose window the provider resets once.
+describePg('window --fit reads the usage endpoint only (Postgres)', () => {
+  const db = migratedDb()
+
+  test('stale statusline and peer copies add nothing, and the climb after a reset counts', async () => {
+    const sql = await db.reset()
+    // [hour, percent, source]: true rise 10 + 20, a reset to 0, then 5 = 35 points over three hours of records
+    const readings: [number, number, string][] = [
+      [0, 0, 'oauth'],
+      [1, 10, 'oauth'],
+      [2, 2, 'statusline'],
+      [3, 30, 'oauth'],
+      [4, 80, 'peer'],
+      [5, 0, 'oauth'],
+      [6, 5, 'oauth'],
+    ]
+    const at = (h: number) =>
+      new Date(Date.parse('2026-11-01T00:00:00Z') + h * 3_600_000).toISOString()
+    for (const [h, pct, source] of readings)
+      await sql`INSERT INTO usage.quota_samples (account, sampled_at, machine, seven_day_pct, seven_day_resets_at, source)
+          VALUES ('a', ${at(h)}, 'mini', ${pct}, '2099-01-01T00:00:00Z', ${source})`
+    // one record of 1 weighted Mtok in each 3 h bin: before the reading that closes hour 1, 3 and 6
+    for (const h of [0.5, 2.5, 5.5])
+      await sql`INSERT INTO usage.records (source, source_id, grain, ts, billing, account, lane, model, input_tokens)
+          VALUES ('claude-code', ${`r${h}`}, 'message', ${at(h)}, 'max', 'a', 'other', 'claude-sonnet-5-5', 1000000)`
+    const rows = await fitWeights(sql, {
+      from: new Date(at(-1)),
+      to: new Date(at(9)),
+      resamples: 50,
+    })
+    // bins [0, 3): 10 points; [3, 6): 20; [6, 9): 5, one weighted Mtok each, so the fit is their mean
+    expect(rows.map((r) => r.ptsPerMtok)).toEqual([expect.closeTo(35 / 3, 6)])
   })
 })

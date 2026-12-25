@@ -44,6 +44,7 @@ import { formatReprice, reprice } from './reprice.ts'
 import { loadChanges } from './changes.ts'
 import { runJob, startJobTelemetry, stopTelemetry } from './telemetry.ts'
 import { formatWeekly, parseIsoWeek, weeklyReport, writeWeekly } from './weekly.ts'
+import { formatStored, storeWeekWeights } from './week-weights.ts'
 import { formatWindow, WINDOW_BY_DIMS, windowShare, type WindowBy } from './window.ts'
 import { fitWeights, formatFit } from './window-fit.ts'
 
@@ -75,7 +76,9 @@ COMMANDS
   window                 Share of the Max accounts' 5h / 7d windows (points of the window), by session, lane, role, ...
     --by <dim>           session (default) | lane | role | subagent_type | issue | repo | account | model (family)
     --fit                Fitted weight per model family instead of shares: points of the window per weighted million tokens,
-                         90% bootstrap interval, per account and window (takes --days, --account, --format; not --by / --top)
+                         90% bootstrap interval, per plan and window (takes --days, --account, --format; not --by / --top)
+    --store              With --fit: store this week's weights behind usage.session_week_share (takes --days, default 56;
+                         nothing else; ingest does this weekly)
     --days <N>           Only the last N days (default 7)
     --top <N>            Rows shown (default 20)
     --account <id>       One account's windows only (iu | me | me2)
@@ -165,7 +168,10 @@ const COMMANDS: Record<string, { value?: string[]; bool?: string[] }> = {
   'billing-audit': { value: ['--since', '--session'] },
   budget: { value: ['--key', '--explain'] },
   reprice: { value: ['--model'], bool: ['--dry-run'] },
-  window: { value: ['--by', '--days', '--top', '--account', '--format'], bool: ['--fit'] },
+  window: {
+    value: ['--by', '--days', '--top', '--account', '--format'],
+    bool: ['--fit', '--store'],
+  },
   report: { value: ['--week', '--top', '--format', '--out'] },
   'pg-migrate': {},
   'prices-sync': {},
@@ -413,6 +419,19 @@ async function main(): Promise<number> {
       if (format !== 'plain' && format !== 'json') {
         process.stderr.write(`--format must be plain or json, got "${format}"\n`)
         return 2
+      }
+      if (rest.includes('--store')) {
+        const other = ['--by', '--top', '--account', '--format'].filter((f) => rest.includes(f))
+        if (!rest.includes('--fit') || other.length > 0) {
+          process.stderr.write('--store goes with --fit and takes --days only\n')
+          return 2
+        }
+        await collectQuota(sql)
+        const stored = await storeWeekWeights(sql, {
+          days: daysRaw === undefined ? undefined : days,
+        })
+        process.stdout.write(`${formatStored(stored)}\n`)
+        return 0
       }
       if (rest.includes('--fit')) {
         if (rest.includes('--by') || rest.includes('--top')) {

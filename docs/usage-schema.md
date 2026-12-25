@@ -373,6 +373,26 @@ key) and applies the same cost-weighted split per record instead of per session,
 cheaper subagents) is cut by family; a record without a price carries no share, which `health` now guards (below). First measurement by lane, role and effort:
 `docs/reports/2026-10-30-role-window-share.md`.
 
+## Percent of a week (stored weights)
+
+What a session took from the subscriptions, in one unit: **percent of one week of one Max account** (an Ultra week is 2 of them).
+List dollars overstate one model family and understate others, so they are not this unit; they stay as they are.
+
+- `usage.account_plans` (`account`, `kind`): each account's plan from `claude-account usage --json`, written by the quota pass.
+- `usage.week_weights` (`account_kind`, `family`, `valid_from`, `valid_to`, `pct_per_mtok`, `error_pct`, `rough`, `samples`,
+  `measured_at`, `offer_factor`, `offer_from`, `offer_to`): the §Measured weight fit of the 7 d window over the last 56 days, in Max
+  weeks per weighted Mtok at the normal rate. `error_pct` is the far end of the 90 % interval in percent of the estimate; over 25 the
+  row is `rough`. It can exceed 100: such a weight is close to unknown. A family with tokens in fewer than 40 bins, or an estimate of
+  zero or less, stores nothing and its previous row stays open. The first row of a family also covers the period it was measured on.
+  Written by `window --fit --store` (`make window-fit STORE=1`) and by `ingest` once a week (`collector_state` key `week-weights`).
+- `usage.session_week_share`: `account`, `account_kind`, `session_id`, `day` (UTC), `model`, `family`, `week_pct` (what it took, a dated
+  offer applied), `week_pct_normal` (the same at the normal rate: the figure that compares across an offer), `rough`. Both figures are
+  NULL, never 0, where a record has no weight (no weight for its plan and family, or older than the first row).
+
+Both are readable by the software-factory's `factory` role. The offer dates and factor live in `src/offers.ts`; a row carries the latest
+offer its validity can reach, so extending an offer means changing that list and updating the offer columns of the open rows.
+Not covered: usage the accounts' meters saw but no record holds, and accounts paid by use.
+
 ## Session events: compactions and skills (Wave 3)
 
 Built in `0013_session_events.sql`: one table, two views.
@@ -454,13 +474,18 @@ restamp-claude-code` also re-emits events but is for attribution changes only.
 
 The cost-weighted split above assumes a window moves in proportion to the dollars of the records in it. `usage-tracker window --fit
 [--days N] [--account <id>] [--format json|plain]` (`make window-fit`; `src/window-fit.ts`) **replaces that assumption with a
-measurement**: per account and window it regresses the points the window moved on the weighted tokens of each model family. Read-only,
-nothing stored; the cost-weighted attribution itself is unchanged and the fit is reported beside it.
+measurement**: per plan and window it regresses the points the window moved on the weighted tokens of each model family. Read-only,
+the cost-weighted attribution itself is unchanged and the fit is reported beside it. `--store` keeps the weekly-window weights (§Percent of a week).
 
-- **Observations.** The intervals that end in the period, the ones that moved the window (`window_intervals`) and the quiet ones that did not
-  (`window_quiet_intervals`, migration 0026: same readings and bounds, `delta_pct = 0`; dropping them would leave only stretches with points and inflate every
-  slope), are summed into 3 h bins per account and window (`y` = points moved); the Max records inside each interval give the bin's weighted Mtok per family. A bin with no Max record is left out (the
-  residual line of `window` already counts it); a family with no tokens in the period has no column.
+- **Observations.** Consecutive readings of one account **from its own usage endpoint** that end in the period, quiet ones (0 points)
+  included: dropping them would leave only stretches with points and inflate every slope. Statusline and peer copies are left out: several
+  sessions report the percentage they cached, so those series flap and every bounce up reads as usage (before 2026-12-10 two weeks of one
+  account summed to more than 2000 points; `window_intervals`, and so the cost-weighted shares above, still count those). A drop inside a
+  window is the provider resetting it: 0 points, the climb after it counts. The intervals are summed into 3 h bins per account and window
+  (`y` = points moved, at the normal rate: an interval that ends inside a dated offer of `src/offers.ts` is divided by its factor); the Max
+  records inside each interval give the bin's weighted Mtok per family. A bin with no Max record is left out; a family with no tokens in
+  the period has no column. The accounts of one plan (`usage.account_plans`) are one fit, each account's bin an observation of its own;
+  an account with no known plan is its own.
 - **Weighted Mtok** = (input + 5 x (output + reasoning) + 1.25 x 5 m cache write + 2 x 1 h cache write + 0.1 x cache read) / 1e6: the ratios of the
   catalog's list prices, so a window that followed API prices would give every family the same figure, and one that counted tokens alike
   would weigh cache reads like input.
@@ -474,7 +499,7 @@ nothing stored; the cost-weighted attribution itself is unchanged and the fit is
   split. The 7 d meter moves in whole points, so its fits are coarser than the 5 h ones; a family with few weighted Mtok stays undetermined
   until it has more. It measures tokens against points, so it does not need a price, and an unpriced model still gets a column.
 - **Output.** `--format json` is `{days, account, rows}`; each row is `{account, win, family, weightedMtok, ptsPerMtok, low, high,
-  determined, relativeToReference, bins}`. The same rows are `tables.weights` of the weekly report (for the report's ISO week), so a chart
+  determined, relativeToReference, bins, samples}` (`account` is the plan the fit pooled). The same rows are `tables.weights` of the weekly report (for the report's ISO week), so a chart
   of the weights over weeks needs no new query.
 
 ## Weekly report

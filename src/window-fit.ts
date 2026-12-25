@@ -1,11 +1,13 @@
 import type { SQL } from 'bun'
+import { OFFERS, type Offer } from './offers.ts'
 
 // `window --fit`: how much of the Max 5 h / 7 d windows one weighted million tokens of each model family costs, measured
-// from usage.window_intervals (points each window moved) and usage.records (tokens inside each interval). It replaces the
+// from the accounts' own quota readings (points each window moved) and usage.records (tokens inside each interval). It replaces the
 // assumption of the cost-weighted split (a window moves in proportion to dollars, docs/usage-schema.md §Window share) with
 // a regression, per account and window: points moved in a 3 h bin = sum over families of (points per weighted Mtok x the
 // family's weighted Mtok in the bin), least squares through the origin, 90 % interval from a seeded bootstrap over the bins.
-// A read: nothing is stored.
+// The accounts of one plan (usage.account_plans) are one fit, and an observation inside a dated offer (src/offers.ts) is
+// brought to the normal rate first. A read: storing the weekly weights is src/week-weights.ts.
 
 export type Win = 'five_hour' | 'seven_day'
 
@@ -39,6 +41,7 @@ export interface FitBin {
 }
 
 export interface WeightRow {
+  /** The plan the accounts share (`max`, `ultra`), or the account id when no plan is known. */
   account: string
   win: Win
   family: string
@@ -54,6 +57,8 @@ export interface WeightRow {
   relativeToReference: number | null
   /** Bins (3 h) the fit ran on. */
   bins: number
+  /** Bins that hold tokens of this family. */
+  samples: number
 }
 
 // ---------- the regression ----------
@@ -171,6 +176,8 @@ export interface FitOptions {
   to: Date
   account?: string | null | undefined
   resamples?: number | undefined
+  /** Replace the dated offers (tests). */
+  offers?: readonly Offer[] | undefined
 }
 
 interface BinRow {
@@ -187,11 +194,39 @@ interface FamilyRow {
   weighted: number
 }
 
-/** Every observed stretch of a window: the ones that moved it, and the quiet ones (0026) that are observations with no points. */
-const INTERVALS_CTE = `WITH iv AS (
-  SELECT account, win, from_at, to_at, delta_pct FROM usage.window_intervals
-  UNION ALL
-  SELECT account, win, from_at, to_at, 0 FROM usage.window_quiet_intervals
+/**
+ * Every observed stretch of a window, quiet ones (0 points) included: consecutive readings of one account from its own
+ * usage endpoint. Statusline and peer copies are left out: sessions report the percentage they cached, so those series
+ * flap (88, 72, 88) and every bounce up reads as usage, more than 2000 points in two weeks of one account. A drop inside
+ * a window is the provider resetting it: 0 points, the climb after it counts. A moved reset is a fresh window with
+ * baseline 0 that started one window length before it. Readings and bounds otherwise as usage.window_intervals (0012).
+ */
+const INTERVALS_CTE = `WITH readings AS (
+  SELECT DISTINCT ON (q.account, v.win, q.sampled_at)
+         q.account, v.win, q.sampled_at, v.pct, v.resets_at, v.len
+  FROM usage.quota_samples q
+  CROSS JOIN LATERAL (VALUES
+    ('five_hour', q.five_hour_pct, q.five_hour_resets_at, interval '5 hours'),
+    ('seven_day', q.seven_day_pct, q.seven_day_resets_at, interval '7 days')
+  ) AS v(win, pct, resets_at, len)
+  WHERE v.pct IS NOT NULL AND v.resets_at IS NOT NULL
+    AND coalesce(q.source, '') NOT IN ('statusline', 'peer')
+  ORDER BY q.account, v.win, q.sampled_at, q.machine
+),
+paired AS (
+  SELECT account, win, len, sampled_at AS to_at, pct, resets_at,
+         lag(sampled_at) OVER w AS prev_at, lag(pct) OVER w AS prev_pct, lag(resets_at) OVER w AS prev_resets_at
+  FROM readings
+  WINDOW w AS (PARTITION BY account, win ORDER BY sampled_at)
+),
+iv AS (
+  SELECT account, win, to_at,
+         CASE WHEN abs(extract(epoch FROM resets_at - prev_resets_at)) > 60
+              THEN greatest(prev_at, least(resets_at - len, to_at)) ELSE prev_at END AS from_at,
+         CASE WHEN abs(extract(epoch FROM resets_at - prev_resets_at)) > 60
+              THEN pct ELSE greatest(pct - prev_pct, 0) END AS delta_pct
+  FROM paired
+  WHERE prev_at IS NOT NULL
 )`
 
 /**
@@ -207,10 +242,25 @@ export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[
   const from = opts.from.toISOString()
   const to = opts.to.toISOString()
   const account = opts.account ?? null
+  const offers = opts.offers ?? OFFERS
+  // Points at the normal rate: an interval that ends inside an offer is divided by its factor. Numbers from a fixed list.
+  const normal = offers.length
+    ? `i.delta_pct / CASE ${offers
+        .map(
+          (o) =>
+            `WHEN i.to_at > '${o.from.toISOString()}'::timestamptz AND i.to_at <= '${o.to.toISOString()}'::timestamptz THEN ${Number(o.factor)}`,
+        )
+        .join(' ')} ELSE 1 END`
+    : 'i.delta_pct'
+  const plans = (await sql`SELECT account, kind FROM usage.account_plans`) as {
+    account: string
+    kind: string
+  }[]
+  const kindOf = new Map(plans.map((p) => [p.account, p.kind]))
   const binRows = (await sql.unsafe(
     `${INTERVALS_CTE}
       SELECT i.account, i.win, floor(extract(epoch FROM i.to_at) / ${BIN_SECONDS})::bigint AS bin,
-             sum(i.delta_pct)::float8 AS pts
+             sum(${normal})::float8 AS pts
       FROM iv i
       WHERE i.to_at >= $1::timestamptz AND i.to_at < $2::timestamptz
         AND ($3::text IS NULL OR i.account = $3::text)
@@ -234,27 +284,31 @@ export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[
     [from, to, account],
   )) as FamilyRow[]
 
-  const keyOf = (account: string, win: Win) => `${account}\u0000${win}`
-  const groups = new Map<string, { account: string; win: Win; bins: Map<number, number> }>()
+  // An observation is one account's bin; the accounts of one plan share the coefficients.
+  const groupOf = (account: string) => kindOf.get(account) ?? account
+  const keyOf = (account: string, win: Win) => `${groupOf(account)}\u0000${win}`
+  const obsOf = (account: string, bin: number) => `${String(bin).padStart(12, '0')}\u0000${account}`
+  const groups = new Map<string, { account: string; win: Win; bins: Map<string, number> }>()
   for (const r of binRows) {
     const key = keyOf(r.account, r.win)
-    const g = groups.get(key) ?? { account: r.account, win: r.win, bins: new Map() }
-    g.bins.set(Number(r.bin), Number(r.pts))
+    const g = groups.get(key) ?? { account: groupOf(r.account), win: r.win, bins: new Map() }
+    g.bins.set(obsOf(r.account, Number(r.bin)), Number(r.pts))
     groups.set(key, g)
   }
-  const weighted = new Map<string, Map<number, Map<string, number>>>()
+  const weighted = new Map<string, Map<string, Map<string, number>>>()
   for (const r of familyRows) {
     const key = keyOf(r.account, r.win)
-    const perBin = weighted.get(key) ?? new Map<number, Map<string, number>>()
-    const perFamily = perBin.get(Number(r.bin)) ?? new Map<string, number>()
+    const perBin = weighted.get(key) ?? new Map<string, Map<string, number>>()
+    const obs = obsOf(r.account, Number(r.bin))
+    const perFamily = perBin.get(obs) ?? new Map<string, number>()
     perFamily.set(r.family, Number(r.weighted))
-    perBin.set(Number(r.bin), perFamily)
+    perBin.set(obs, perFamily)
     weighted.set(key, perBin)
   }
 
   const out: WeightRow[] = []
   for (const [key, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    const perBin = weighted.get(key) ?? new Map<number, Map<string, number>>()
+    const perBin = weighted.get(key) ?? new Map<string, Map<string, number>>()
     const totals = new Map<string, number>()
     for (const perFamily of perBin.values())
       for (const [family, w] of perFamily) totals.set(family, (totals.get(family) ?? 0) + w)
@@ -263,7 +317,7 @@ export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[
       .sort(([af, aw], [bf, bw]) => bw - aw || af.localeCompare(bf))
       .map(([family]) => family)
     const bins: FitBin[] = []
-    for (const [bin, y] of [...g.bins].sort(([a], [b]) => a - b)) {
+    for (const [bin, y] of [...g.bins].sort(([a], [b]) => a.localeCompare(b))) {
       const perFamily = perBin.get(bin)
       if (!perFamily) continue
       const x = families.map((f) => perFamily.get(f) ?? 0)
@@ -284,6 +338,7 @@ export async function fitWeights(sql: SQL, opts: FitOptions): Promise<WeightRow[
         determined: low !== null && low > 0,
         relativeToReference: null,
         bins: bins.length,
+        samples: bins.filter((b) => (b.x[i] as number) > 0).length,
       }
     })
     const ref = rows.find((r) => r.family === REFERENCE_FAMILY)
@@ -325,7 +380,7 @@ export function formatFit(rows: WeightRow[], opts: { days: number }): string {
     const first = group[0] as WeightRow
     const famW = Math.max(6, ...group.map((r) => r.family.length))
     lines.push(
-      `account ${first.account}, ${winLabel(first.win)} window, last ${opts.days} d (${first.bins} bins of 3 h)`,
+      `${first.account}, ${winLabel(first.win)} window, last ${opts.days} d (${first.bins} bins of 3 h)`,
       `${'family'.padEnd(famW)}  ${'pts/Mtok (90% interval)'.padEnd(26)}  ${'w.Mtok'.padStart(7)}  vs ${REFERENCE_FAMILY}`,
     )
     for (const r of group) {

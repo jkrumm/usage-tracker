@@ -40,6 +40,7 @@ describePg('pg migrations', () => {
       await sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'usage' ORDER BY 1`
     expect(tables.map((t: { table_name: string }) => t.table_name)).toEqual([
       'account_picks',
+      'account_plans',
       'collector_state',
       'credit_cycles',
       'gateway_picks',
@@ -62,11 +63,12 @@ describePg('pg migrations', () => {
       'session_events',
       'session_repo',
       'session_signals',
+      'session_week_share',
       'sessions',
       'tool_outcomes',
+      'week_weights',
       'window_attribution',
       'window_intervals',
-      'window_quiet_intervals',
     ])
     // Stored since migration 0023 (information_schema.tables does not list materialized views).
     const stored = await sql`SELECT matviewname FROM pg_matviews WHERE schemaname = 'usage'`

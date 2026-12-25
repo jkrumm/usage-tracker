@@ -33,7 +33,8 @@ Paths are from the repo root.
   account / model family over the `usage.window_attribution` / `session_window_share` views (migration 0011; rule and limits in
   `docs/usage-schema.md` §Window share; `session_window_share` is a materialized view since 0023, refreshed by `ingest` via
   `src/pg/window-share.ts`, at most hourly), `make window BY=lane`; the residual (window moved, no priced record) is printed. `src/window-fit.ts`:
-  `window --fit` (`make window-fit`), the measured weight per model family; also the weekly report's weights table.
+  `window --fit` (`make window-fit`), the measured weight per model family and plan from the usage endpoint's readings only; also the weekly report's weights table.
+  `src/week-weights.ts`: `window --fit --store` and ingest's weekly pass, the stored weights behind `usage.session_week_share` (percent of one Max week, migration 0042). `src/offers.ts`: the dated offers on the weekly window.
 - `src/weekly.ts` — `report weekly [--week <iso>] [--format md|json] [--out <dir>]`: "where the window went" for one ISO week
   (verdict, window share by lane / role / subagent type, skill loads, cache ratio and compactions by lane, top sessions,
   numbered **findings** with a stable id `<rule>:<subject>` and their effect against the previous week); `make report`.
