@@ -1,11 +1,13 @@
 title: "A lead's unlinked gateway records are found by an index"
 kind: chore
 prio: 10
-after: [sw-ut-finished]
+after: [ sw-ut-finished ]
 paths:
   - "migrations/pg"
   - "docs/usage-schema.md"
   - "src/pg/gateway-session-index.test.ts"
+issue: 11621
+outcome: done
 facts:
   why: |-
     Whenever the factory asks what a lead used, its query also looks for gateway records without a session that carry the lead's key (lane_detail->>'session'). No index fits: Postgres opens about 10,400 records and 9,438 blocks and finds none, 30 ms at best. The statement runs about 21,500 times a day, so this arm costs about 650 s of Postgres a day, half of the statement. It grows with every gateway record ever written.
