@@ -9,6 +9,8 @@ paths:
   - "src/ingest.ts"
   - "src/collectors/claude-code.ts"
   - "src/types.ts"
+issue: 10732
+outcome: done
 facts:
   why: |-
     On 2026-12-24 four runs in a row were killed at the 600 s deadline (21:46 to 23:04 UTC), and since 21:20 no usage was stored. The claude-code collector holds the whole backlog in memory and saves its cursor once, at the end, so each run starts again: 1,751 new transcripts, 3.67 GB. Which part used the 600 s is not proven; the first run was still in the mirror sync at 589 s.
