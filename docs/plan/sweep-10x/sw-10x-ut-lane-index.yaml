@@ -1,0 +1,24 @@
+title: "A lead's unlinked gateway records are found by an index"
+kind: chore
+prio: 10
+after: [sw-ut-finished]
+paths:
+  - "migrations/pg"
+  - "docs/usage-schema.md"
+  - "src/pg/gateway-session-index.test.ts"
+facts:
+  why: |-
+    Whenever the factory asks what a lead used, its query also looks for gateway records without a session that carry the lead's key (lane_detail->>'session'). No index fits: Postgres opens about 10,400 records and 9,438 blocks and finds none, 30 ms at best. The statement runs about 21,500 times a day, so this arm costs about 650 s of Postgres a day, half of the statement. It grows with every gateway record ever written.
+  what: |-
+    One new file in migrations/pg; docs/usage-schema.md where it lists the indexes of usage.records. The query is recordsOfSessions in software-factory, apps/server/src/read/usage.ts:30-41, and does not change.
+  change: |-
+    CREATE INDEX on usage.records ((lane_detail->>'session')) WHERE source = 'gateway' AND session_id IS NULL, then ANALYZE usage.records, as 0038 did for sessions. Not CONCURRENTLY: the runner applies a file in one transaction. The build blocks every writer of usage.records until commit: the ingest, the hourly repair, and the gateway and middleware of agent-workflows (statement timeout 20 s). Start it between two ingests and see afterwards that new gateway records arrive.
+    agent-workflows vendors migrations/pg and its drift test goes red once the file is on master: file a signal for agent-workflows to vendor it (bun packages/testing/src/usage-migrations.ts) in the same ship.
+  acceptance: |-
+    - A test in src/pg: migrate, insert many linked gateway records and some thousand unlinked ones, most without a session key, then ANALYZE usage.records. EXPLAIN of the arm through usage.records_unique, with source = 'gateway' and session_id IS NULL as literals, names the new index (today none fits).
+    - Live, read-only: EXPLAIN of the arm names the index; blocks a call of the statement in pg_stat_statements a day before (about 11,100) and after (expected 1,700 to 3,300). The build time stands in the ship note. If sw-10x-sf-open-reads ships between the two readings, judge by the arm alone: EXPLAIN (ANALYZE, BUFFERS), read-only, before (about 9,440 blocks) and after (a few).
+  decided: |-
+    - A partial index of about 10,400 entries, not a change of the query: records without a session count until the hourly repair links them. The sweep's.
+    - Read by a hunter and a second reader, both Opus, on 25 December 2026. Not built, so the planner's choice is expected and not seen. If it does not take the index, close the row and say so.
+  not: |-
+    Any stored row. The other eight indexes.
