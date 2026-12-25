@@ -4,6 +4,8 @@ prio: 20
 after: [sw-ut-finished, sw-ut-batches]
 paths:
   - "src/remote.ts"
+  - "src/remote.test.ts"
+  - "src/ingest.ts"
   - "src/report.ts"
   - "src/report.test.ts"
 facts:
@@ -13,9 +15,9 @@ facts:
     Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/jobs-red.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 1, and jobs-silent.json entry 6.
     src/remote.ts:155-160 (SYNC_BUDGET_MS, rsyncDir, SSH_OPTS). Likely, not proven: after the kill of rsync the code waits for its stderr, which the surviving ssh child keeps open; the ssh options have no ServerAliveInterval. src/report.ts unpricedByModel.
   change: |-
-    Bound the whole copy step by the clock and never wait on the pipes of a killed copy; end its ssh child too. One line per leg with start, end and seconds. The line "unpriced by model" counts the last 7 days, without failed calls and without <synthetic>: today it shows 30,496 rows of all time, most of them probes and failures.
+    Bound the whole copy step by the clock and never wait on the pipes of a killed copy; end its ssh child too: Bun's own timeout kills rsync alone and leaves ssh an orphan, so start rsync with detached and kill its process group from a timer. jobrun's deadline no longer reaches that group, so add ServerAliveInterval and ServerAliveCountMax to SSH_OPTS; rsync's --timeout stays. A copy that ended by itself still has its stderr read (isMissingSource needs it). One line per leg with start, end and seconds. The line "unpriced by model" counts the last 7 days, without failed calls and without <synthetic>: today it shows 30,496 rows of all time, most of them probes and failures. Give unpricedByModel an option for it that only the ingest passes (the line and the run line's unpriced= total; correct its comment in src/ingest.ts); `make sources` keeps the list of all time, which README.md:143 relies on.
   acceptance: |-
-    A test: a copy whose child keeps the pipe open ends within the budget and the collectors run. Query: jobrun spans of com.jkrumm.usage-tracker with rc 124, 6 in 14 days today. The unpriced line after a run names only models used in the last week. make check passes.
+    A test: a copy whose child keeps the pipe open ends within the budget and leaves no process of its group. The command and the budget are parameters of the copy step for it: SPAWN_PATH puts /usr/bin first, so a fake rsync on PATH is never taken, and 150 s is past the 30 s test limit; correct the header of src/remote.test.ts, which forbids such a test. A test: the ingest's count leaves out an old row, a failed call and <synthetic>, keeps a call with 0 tokens, and the unfiltered call still returns the old row. Query: jobrun spans of com.jkrumm.usage-tracker with rc 124, 6 in 14 days today. The unpriced line after a run names only models used in the last week. make check passes.
   decided: |-
     The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
   not: |-
