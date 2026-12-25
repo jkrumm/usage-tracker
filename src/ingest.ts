@@ -335,7 +335,7 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
 
   let unpriced: UnpricedModel[] = []
   try {
-    unpriced = await unpricedByModel(sql)
+    unpriced = await unpricedByModel(sql, { recent: true })
   } catch (err) {
     log.error(`unpriced: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -400,10 +400,10 @@ export async function backfillEvents(
  *   run 2026-09-07T15:07:39.146Z status=ok claude-code=+12/40 hermes=+0/2413 … quota=+1 picks=+3 portal=+0 unpriced=0
  *
  * `+new/seen` mirrors the per-source lines above it; a skipped or errored
- * source shows its status instead of counts. `unpriced` is the total row count
- * across every model with `cost_source = 'none'` (whole table, not just this
- * run) — a nonzero value means some model id has no price; `make sources`
- * has the per-model breakdown.
+ * source shows its status instead of counts. `unpriced` is the row count with
+ * `cost_source = 'none'` of the last 7 days (not just this run), without failed
+ * calls and `<synthetic>` — a nonzero value means some model id has no price;
+ * `make sources` has the per-model breakdown of all time.
  */
 /** The credit pass's line for the ingest output (kept out of the run summary line, which tooling greps). */
 export function formatCreditLine(credit: IngestSummary['credit']): string | null {

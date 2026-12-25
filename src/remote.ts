@@ -146,9 +146,19 @@ interface LegResult {
 // BatchMode=yes guarantees ssh never prompts (no password, no host-key
 // interaction) — a hung prompt would otherwise wedge the whole ingest run.
 // ConnectTimeout bounds only the TCP handshake; --timeout on rsync itself
-// bounds the transfer, and Bun's spawn `timeout` is the last-resort kill
-// switch if both of those somehow don't fire.
-export const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
+// bounds the transfer, and runCopy's timer is the last-resort kill switch.
+// ServerAlive* ends an ssh whose link died: a copy runs in its own process group,
+// which jobrun's deadline does not reach.
+export const SSH_OPTS = [
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'ConnectTimeout=8',
+  '-o',
+  'ServerAliveInterval=10',
+  '-o',
+  'ServerAliveCountMax=3',
+]
 const RSYNC_TIMEOUT_S = 60
 // A healthy MacBook answers `true` in about a second, even over the DERP relay.
 const PROBE_TIMEOUT_MS = 20_000
@@ -160,7 +170,7 @@ export const SYNC_BUDGET_MS = 150_000
 const MIN_LEG_MS = 5_000
 
 /**
- * What one rsync leg may spend given the time left in the sync budget: the spawn's kill timer and rsync's own
+ * What one rsync leg may spend given the time left in the sync budget: the copy's kill timer and rsync's own
  * inactivity timeout, both capped by the budget; null when too little is left to start a leg.
  */
 export function legLimits(leftMs: number): { spawnMs: number; rsyncS: number } | null {
@@ -209,6 +219,68 @@ async function iumacReachable(): Promise<boolean> {
   }
 }
 
+export interface CopyResult {
+  /** 137 when the budget ran out before the command had ended. */
+  exitCode: number
+  /** What the command wrote to stderr until it ended or the budget ran out. */
+  stderr: string
+}
+
+/** SIGKILL for every process left in the group `pid` leads. */
+function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch (err) {
+    // ESRCH: the group is gone. EPERM: macOS says it for a group of zombies only.
+    const code = (err as NodeJS.ErrnoException).code
+    if (code !== 'ESRCH' && code !== 'EPERM') throw err
+  }
+}
+
+/**
+ * Run one copy command for at most `budgetMs`. It leads its own process group, so the timer also ends its ssh
+ * child: killing rsync alone orphans ssh, which keeps the stderr pipe open. That pipe is never waited on past
+ * the budget, whether the command was killed or ended by itself.
+ */
+export async function runCopy(command: string[], budgetMs: number): Promise<CopyResult> {
+  const proc = Bun.spawn(command, {
+    stdout: 'ignore',
+    stderr: 'pipe',
+    detached: true,
+    env: { ...process.env, PATH: SPAWN_PATH },
+  })
+  const reader = proc.stderr.getReader()
+  const decoder = new TextDecoder()
+  let stderr = ''
+  const drained = (async () => {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return
+      stderr += decoder.decode(value, { stream: true })
+    }
+  })()
+  let expire = (): void => {}
+  const expired = new Promise<void>((resolve) => {
+    expire = resolve
+  })
+  const timer = setTimeout(() => {
+    killGroup(proc.pid)
+    expire()
+  }, budgetMs)
+  let exitCode: number | null = null
+  const exited = (async () => {
+    exitCode = await proc.exited
+  })()
+  try {
+    await Promise.race([Promise.all([exited, drained]), expired])
+    return { exitCode: exitCode ?? 137, stderr }
+  } finally {
+    clearTimeout(timer)
+    killGroup(proc.pid)
+    void reader.cancel()
+  }
+}
+
 export async function syncIumac(log: Logger): Promise<SyncResult> {
   if (iumacDisabled()) {
     log.info('iumac mirror: disabled via USAGE_IUMAC_DISABLE')
@@ -232,11 +304,21 @@ export async function syncIumac(log: Logger): Promise<SyncResult> {
   }
 
   const deadline = Date.now() + SYNC_BUDGET_MS
-  const logs = await syncLeg('logs', iumacLogsDir(), deadline)
-  const projects = await syncLeg('projects', iumacProjectsDir(), deadline)
-  const codex = await syncLeg('codex', iumacCodexDir(), deadline)
+  const timedLeg = async (leg: Leg, destDir: string): Promise<LegResult> => {
+    const start = new Date()
+    const result = await syncLeg(leg, destDir, deadline)
+    const end = new Date()
+    const seconds = ((end.getTime() - start.getTime()) / 1000).toFixed(1)
+    log.info(
+      `iumac mirror: ${leg} ${result.ok ? 'ok' : 'failed'} start=${start.toISOString()} end=${end.toISOString()} seconds=${seconds}`,
+    )
+    return result
+  }
+  const logs = await timedLeg('logs', iumacLogsDir())
+  const projects = await timedLeg('projects', iumacProjectsDir())
+  const codex = await timedLeg('codex', iumacCodexDir())
   if (!codex.ok) log.warn(`iumac mirror: ${codex.note}`)
-  const usageJsonl = await syncLeg('usage-jsonl', iumacUsageJsonlDir(), deadline)
+  const usageJsonl = await timedLeg('usage-jsonl', iumacUsageJsonlDir())
   if (!usageJsonl.ok) log.warn(`iumac mirror: ${usageJsonl.note}`)
 
   if (!projects.ok) {
@@ -372,18 +454,11 @@ async function rsyncDir(
     `${destDir}/`,
   ]
   try {
-    const proc = Bun.spawn(args, {
-      stdout: 'pipe',
-      stderr: 'pipe',
-      // Belt-and-braces: rsync's own --timeout should always fire first, this
-      // is only the fallback if the process wedges some other way.
-      timeout: limits.spawnMs,
-      killSignal: 'SIGKILL',
-      env: { ...process.env, PATH: SPAWN_PATH },
-    })
-    const exitCode = await proc.exited
+    // rsync's own --timeout should always fire first; the budget is the fallback if it wedges some other way.
+    const copy = await runCopy(args, limits.spawnMs)
+    const { exitCode } = copy
     if (exitCode !== 0) {
-      const stderr = (await new Response(proc.stderr).text()).trim().split('\n')[0]
+      const stderr = copy.stderr.trim().split('\n')[0]
       return {
         ok: false,
         note: `iumac ${leg}${sub ? `/${sub}` : ''} rsync exit ${exitCode}${stderr ? ` — ${stderr}` : ''}`,

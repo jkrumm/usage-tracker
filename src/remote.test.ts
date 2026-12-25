@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { SYNC_BUDGET_MS, legLimits, resolveIumacLabel } from './remote.ts'
+import { SYNC_BUDGET_MS, legLimits, resolveIumacLabel, runCopy } from './remote.ts'
 
-// resolveIumacLabel is the pure decision core of iumacMachineLabel(): the I/O
-// (env read, disk cache read, ssh probe) all happens in the caller, so this
-// pins the precedence order without touching ssh or rsync, per the brief's
-// "do not attempt to unit-test rsync or ssh".
+// No test runs rsync or ssh: resolveIumacLabel is the pure decision core of iumacMachineLabel(), and runCopy,
+// the copy step, takes its command and budget, so a shell stands in for rsync and its ssh child.
 
 describe('resolveIumacLabel', () => {
   test('env override wins over everything', () => {
@@ -73,5 +71,48 @@ describe('legLimits', () => {
     expect(legLimits(4_999)).toBeNull()
     expect(legLimits(0)).toBeNull()
     expect(legLimits(-1)).toBeNull()
+  })
+})
+
+/** Gone within a second: an orphan's reaping lags its SIGKILL by a moment. */
+async function isGone(pid: number): Promise<boolean> {
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return true
+    }
+    await Bun.sleep(10)
+  }
+  return false
+}
+
+describe('runCopy', () => {
+  // The shell is rsync, the background sleep is the ssh child that inherits the stderr pipe.
+  const copy = async (tail: string) => {
+    const started = Date.now()
+    const result = await runCopy(['/bin/sh', '-c', `sleep 60 & echo "$$ $!" >&2; ${tail}`], 500)
+    const [leader = 0, child = 0] = (result.stderr.split('\n')[0] ?? '').split(' ').map(Number)
+    return { ...result, ms: Date.now() - started, leader, child }
+  }
+
+  test.each([
+    { name: 'a killed copy', tail: 'sleep 60', exitCode: 137 },
+    { name: 'a copy that failed by itself', tail: 'exit 23', exitCode: 23 },
+  ])('$name whose child keeps the pipe open ends within the budget', async ({ tail, exitCode }) => {
+    const result = await copy(tail)
+    expect(result.exitCode).toBe(exitCode)
+    expect(result.ms).toBeLessThan(5_000)
+    expect(result.leader).toBeGreaterThan(0)
+    expect(result.child).toBeGreaterThan(0)
+    expect(await isGone(-result.leader)).toBe(true)
+    expect(await isGone(result.child)).toBe(true)
+  })
+
+  test('a copy that ends by itself keeps its exit code and stderr', async () => {
+    expect(await runCopy(['/bin/sh', '-c', 'echo gone >&2; exit 23'], 5_000)).toEqual({
+      exitCode: 23,
+      stderr: 'gone\n',
+    })
   })
 })

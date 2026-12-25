@@ -125,6 +125,8 @@ Everything host-specific lives in `src/remote.ts`:
   previous probe > a fresh `system_profiler`-over-ssh probe (cached to disk on
   success) > the literal `"iumac"` if the probe fails. Local rows leave
   `machine` unset so the writer stamps the local host as usual.
+- **Time bound**: the legs share 150 s (`SYNC_BUDGET_MS`); a leg over its time loses rsync and its ssh child (one
+  process group, `runCopy`), and each leg logs a line with start, end and seconds.
 - **Graceful degradation**: a dead or asleep MacBook never blocks or errors
   the collector. `syncIumac()` never throws; a failed sync is logged as a
   warning and the run still ingests whatever the local root has. The run is

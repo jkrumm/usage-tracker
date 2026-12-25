@@ -160,6 +160,31 @@ describePg('report (Postgres)', () => {
     expect(await unpricedByModel(sql)).toEqual([{ model: 'no-such-model', rows: 1 }])
   })
 
+  test('the ingest count leaves out old rows, failed calls and <synthetic>, and keeps 0 tokens', async () => {
+    const unpriced = { authoritativeCostUsd: null }
+    await upsertRecords(sql, 'opencode', [
+      rec('u-old', { ...unpriced, model: 'old-model', ts: '2026-10-01T10:00:00.000Z' }),
+      rec('u-failed', { ...unpriced, model: 'failed-model', outcome: 'error' }),
+      rec('u-synthetic', { ...unpriced, model: '<synthetic>' }),
+      rec('u-speech', {
+        ...unpriced,
+        model: 'speech-model',
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        cacheWrite1hTokens: 0,
+      }),
+    ])
+    const now = new Date('2026-10-29T00:00:00.000Z')
+    const names = (rows: { model: string }[]) => rows.map((r) => r.model).toSorted()
+    expect(names(await unpricedByModel(sql, { recent: true, now }))).toEqual([
+      'no-such-model',
+      'speech-model',
+    ])
+    expect(names(await unpricedByModel(sql))).toContain('old-model')
+  })
+
   test('sources lists the collector bookkeeping next to the error rate of its rows', async () => {
     await saveState(sql, 'claude-code', { cursor: 'c', status: 'ok', note: 'fine' })
     await saveState(sql, 'opencode', { cursor: null, status: 'error', note: 'boom' })

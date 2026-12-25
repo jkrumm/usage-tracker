@@ -101,13 +101,22 @@ export interface UnpricedModel {
  * Rows no price covers (cost_source = 'none') — a new/unrecognized model id
  * is NULL-cost otherwise, which looks identical to a genuinely free local
  * model. Grouped by model so the ingest summary can name the culprit instead
- * of just a count.
+ * of just a count. `recent` (the ingest's line) keeps the last 7 days, without
+ * failed calls and without the placeholder that is no model; a call with 0
+ * tokens stays, speech calls have none. Without it: all time (`sources`).
  */
-export async function unpricedByModel(sql: SQL): Promise<UnpricedModel[]> {
+export async function unpricedByModel(
+  sql: SQL,
+  opts: { recent?: boolean; now?: Date } = {},
+): Promise<UnpricedModel[]> {
+  const since = new Date((opts.now ?? new Date()).getTime() - UNPRICED_DAYS * 86_400_000)
+  const recent = opts.recent
+    ? sql`AND ts >= ${since.toISOString()} AND outcome IS DISTINCT FROM 'error' AND model IS DISTINCT FROM ${NOT_A_MODEL}`
+    : sql``
   const rows = await sql`
     SELECT coalesce(model, '(unknown)') AS model, count(*)::int AS rows
     FROM usage.records
-    WHERE cost_source = 'none'
+    WHERE cost_source = 'none' ${recent}
     GROUP BY 1
     ORDER BY 2 DESC`
   return rows.map((r: Record<string, unknown>) => ({
