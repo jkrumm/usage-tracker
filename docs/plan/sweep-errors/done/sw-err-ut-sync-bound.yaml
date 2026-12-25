@@ -1,13 +1,15 @@
 title: "A stuck copy from the MacBook no longer eats the ingest's ten minutes"
 kind: bug
 prio: 20
-after: [sw-ut-finished, sw-ut-batches]
+after: [ sw-ut-finished, sw-ut-batches ]
 paths:
   - "src/remote.ts"
   - "src/remote.test.ts"
   - "src/ingest.ts"
   - "src/report.ts"
   - "src/report.test.ts"
+issue: 11622
+outcome: done
 facts:
   why: |-
     Five ingests in a row were killed at their 600 s deadline on 24 December (21:36 to 23:29 UTC); Argo's usage was 2.5 h old. The first was still copying transcripts from the MacBook at 589 s, though that step has a budget of 150 s; the other four left no line. The whole backlog then took 180 s in one good run, so it was not the amount.
