@@ -23,7 +23,7 @@ import { payload } from './writer.ts'
 // usage.records and usage.sessions from the verbatim columns (project_raw, model_raw, lane_detail) with the current rules, so a
 // changed rule or a source that bypasses the writer (the agw gateway, agent-workflows) is corrected after the fact:
 //
-//   stage 1   erase a stored repo that is a throwaway directory name, gateway sessions and OpenCode leads (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
+//   stage 1   erase a stored repo that is a throwaway directory name or a glob, gateway sessions and OpenCode leads (below), rule a/b over the distinct (source, project_raw, workspace, caller, origin, workflow, purpose) tuples, model
 //             normalization over the distinct (model_raw, model) pairs, session renames, issue from worktree paths
 //   stage 2   session evidence (src/pg/session-repo.ts) for sessions that still have no repo, saved in usage.session_repo
 //   stage 3   the evidence, then rule c/d for what is still NULL, workspace fill, issue from the sessions, and the
