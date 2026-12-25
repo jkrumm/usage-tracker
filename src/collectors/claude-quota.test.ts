@@ -40,19 +40,24 @@ function fakeCli(body: unknown, code = 0): void {
   process.env.USAGE_CLAUDE_ACCOUNT_BIN = bin
 }
 
-beforeEach(async () => {
-  savedBin = process.env.USAGE_CLAUDE_ACCOUNT_BIN
-  dir = mkdtempSync(join(tmpdir(), 'usage-tracker-quota-'))
-  db = await pg.reset()
-})
+/** Inside a database block only: the pure tests of this file must not wait for Postgres. */
+function freshDb(): void {
+  beforeEach(async () => {
+    savedBin = process.env.USAGE_CLAUDE_ACCOUNT_BIN
+    dir = mkdtempSync(join(tmpdir(), 'usage-tracker-quota-'))
+    db = await pg.reset()
+  })
 
-afterEach(() => {
-  if (savedBin === undefined) delete process.env.USAGE_CLAUDE_ACCOUNT_BIN
-  else process.env.USAGE_CLAUDE_ACCOUNT_BIN = savedBin
-  rmSync(dir, { recursive: true, force: true })
-})
+  afterEach(() => {
+    if (savedBin === undefined) delete process.env.USAGE_CLAUDE_ACCOUNT_BIN
+    else process.env.USAGE_CLAUDE_ACCOUNT_BIN = savedBin
+    rmSync(dir, { recursive: true, force: true })
+  })
+}
 
 describePg('collectQuota (Postgres)', () => {
+  freshDb()
+
   test('dedupes an unchanged cached sample; sampled_at = now - min age', async () => {
     fakeCli({ accounts: [acct({})] })
     expect(await collectQuota(db, 1_000_000)).toBe(1)
@@ -222,6 +227,8 @@ describe('parseAccountUsage', () => {
 })
 
 describePg('formatQuotaReport (Postgres)', () => {
+  freshDb()
+
   test('summarises series and picks', async () => {
     fakeCli({ accounts: [acct({})] })
     await collectQuota(db)
