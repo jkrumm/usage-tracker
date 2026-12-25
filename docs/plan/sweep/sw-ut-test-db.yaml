@@ -1,0 +1,33 @@
+title: "The database tests run in a cluster of their own, not in the live one"
+kind: chore
+prio: 10
+paths:
+  - "src/pg/testing.ts"
+  - "src/pg/testing.test.ts"
+  - "src/pg/fixture.ts"
+  - "src/pg/factory-read.test.ts"
+  - "AGENTS.md"
+  - "src/AGENTS.md"
+  - "docs/usage-schema.md"
+  - "Makefile"
+after:
+  - "sw-ut-check"
+  - "sw-ut-finished"
+  - "sw-ut-cadence"
+facts:
+  why: |-
+    The harness opens a superuser connection to the mini's live Postgres and creates and drops databases there; only a name pattern stands between a test and the real data. When the server is missing the suites skip and the run is green. basalt-server/test, which this repo already installs and uses in two tests, starts a cluster of its own and copies a migrated template.
+  what: |-
+    src/pg/testing.ts:1-100, src/pg/testing.test.ts, src/pg/fixture.ts:25-33, src/pg/factory-read.test.ts:25-27; the sentences in AGENTS.md:19-23, src/AGENTS.md:14, docs/usage-schema.md:17-18 and the Makefile.
+  change: |-
+    scratchDb() uses startTestDatabase, with a template for the migrated fixture whose prepare step creates the factory role, migrates and closes its connection. describePg and scratchDb keep their names, so the 40 files that use them stay. Tests of the migrations still get an empty database. Delete the name guard with its test, the skip path, and the early return of the grant test.
+  acceptance: |-
+    - make check passes with 0 skipped, and the grant test asserts its privileges.
+    - psql on the live server lists no usage_test_ database during a run.
+    - Seconds and peak memory of the test step before and after; when it is more than 20 % slower, say so and keep --parallel=4 anyway.
+  evidence: |-
+    A hunter and a second reader read the harness, the package and the open rows on 2026-12-25; about 80 lines fewer. No timing was measured. Re-check each line before acting.
+  decided: |-
+    Isolation is worth a cluster start per run: the sweep's.
+  not: |-
+    No fallback that skips. No test case changes.
