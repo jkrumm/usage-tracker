@@ -1,4 +1,4 @@
-.PHONY: help install repair restamp-claude-code backfill-events backfill-argo import-sqlite-state pg-migrate prices-sync prices-seed-history install-prices-agent uninstall-prices-agent install-report-agent uninstall-report-agent install-quota-agent uninstall-quota-agent report test budget iu-portal iu-portal-setup ingest backfill ingest-iumac stats quota window window-fit sources billing-audit typecheck format lint check deploy verify version install-agent uninstall-agent logs
+.PHONY: help install repair restamp-claude-code backfill-events pg-migrate prices-sync install-prices-agent uninstall-prices-agent install-report-agent uninstall-report-agent install-quota-agent uninstall-quota-agent report test budget iu-portal iu-portal-setup ingest backfill ingest-iumac stats quota window window-fit sources billing-audit typecheck format lint check deploy verify version install-agent uninstall-agent logs
 
 LABEL := com.jkrumm.usage-tracker
 PRICES_LABEL := com.jkrumm.usage-tracker-prices
@@ -96,26 +96,17 @@ check: ## All local validation: frozen install, pin compare, bun fmt, bun lint -
 	@$(RUN_TESTS)
 	@echo "==> check passed"
 
-backfill-argo: ## One-off history backfill of Argo's table + the SQLite archive into usage.records; INSERT-ONLY unless OVERWRITE=all|<sources> (refuses while the ingest agent is loaded, FORCE=1 overrides); DRYRUN=1, REUSE=1 keeps the dump, NOPROOF=1
-	bun run scripts/backfill-argo.ts $(if $(DRYRUN),--dry-run) $(if $(REUSE),--reuse-dump) $(if $(NOPROOF),--no-proof) $(if $(OVERWRITE),--overwrite $(OVERWRITE)) $(if $(FORCE),--force)
-
 restamp-claude-code: ## Re-scan the Claude Code transcripts so existing rows take the current attribution (effort, subagent sessions, role); costs fingerprinted before/after
 	bun run scripts/restamp-claude-code.ts
 
 backfill-events: ## Backfill compactions, skill loads and tool calls (usage.session_events) from a full transcript scan; writes no records, keeps the cursor, safe beside the LaunchAgent
 	bun run scripts/restamp-claude-code.ts --events-only
 
-import-sqlite-state: ## One-off import of the SQLite archive's state tables (cursors, session_env, quota, picks, portal) into usage.*
-	bun run scripts/import-sqlite-state.ts
-
 pg-migrate: ## Apply migrations/pg to the usage schema (USAGE_PG_URL, default role usage on shared)
 	bun run src/cli.ts pg-migrate
 
 prices-sync: ## Write usage.prices rows for aliased models whose catalog price changed
 	bun run src/cli.ts prices-sync
-
-prices-seed-history: ## One-off: seed usage.prices from LiteLLM's git history (SINCE=YYYY-MM-DD)
-	bun run src/cli.ts prices-seed-history $(if $(SINCE),--since $(SINCE))
 
 install-prices-agent: ## Install the daily prices-sync LaunchAgent, 04:20 (does not touch the ingest agent)
 	bash launchd/install-prices-agent.sh

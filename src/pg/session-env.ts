@@ -30,7 +30,7 @@ const CHUNK = 1000
 /**
  * Insert or refresh session_env lines; `seen_at` is the source line's own timestamp (process time only when the line
  * has none). The newest line wins: a line older than the stored one changes nothing but fills a NULL lane or account,
- * so replaying an old log or the SQLite archive never rolls a session back. Among equal-or-newer lines `base_url` is
+ * so replaying an old log never rolls a session back. Among equal-or-newer lines `base_url` is
  * replaced as given (NULL is a real value there: no gateway, a Max session) while a NULL `lane` (a resume without
  * USAGE_LANE) or `account` (a hook that predates the field) never erases a stored one. Idempotent, safe concurrently.
  */

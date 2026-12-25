@@ -56,7 +56,7 @@ USAGE
 COMMANDS
   ingest                 Run all available collectors incrementally (default)
     --full               Ignore watermarks and re-scan everything
-    --source <name>      Only run one collector (claude-code|codex|hermes|feuer|opencode|litellm|astra|athena-teamchat|email-gateway)
+    --source <name>      Only run one collector (claude-code|codex|hermes|feuer|opencode|astra|athena-teamchat|email-gateway)
   reprice                Re-cost stored rows against the current prices (usage.compute_cost); provider-reported rows are never touched
     --model <name>       Only this records.model
     --dry-run            Report rows and dollars per model that would change, without writing
@@ -105,7 +105,6 @@ COMMANDS
     --session <id>       Only this session
   pg-migrate             Apply migrations/pg/*.sql to the usage schema (USAGE_PG_URL)
   prices-sync            Daily: write usage.prices rows for aliased models whose catalog price changed
-  prices-seed-history    One-off: seed usage.prices from LiteLLM's git history (--since YYYY-MM-DD, default 2026-04-01)
   help                   This message
 
 ENV
@@ -175,7 +174,6 @@ const COMMANDS: Record<string, { value?: string[]; bool?: string[] }> = {
   report: { value: ['--week', '--top', '--format', '--out'] },
   'pg-migrate': {},
   'prices-sync': {},
-  'prices-seed-history': { value: ['--since'] },
 }
 
 /** Refuses a flag the command does not know; a value flag's argument is not read as a flag. */
@@ -223,7 +221,7 @@ async function main(): Promise<number> {
   }
   knownFlags(cmd, rest)
 
-  const pgCode = await runPgCommand(cmd, rest)
+  const pgCode = await runPgCommand(cmd)
   if (pgCode !== null) return pgCode
 
   checkUsage(cmd, rest)

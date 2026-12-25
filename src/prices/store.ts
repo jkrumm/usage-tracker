@@ -29,7 +29,7 @@ export interface NewPrice {
   modelKey: string
   validFrom: Date
   schedule: Schedule
-  source: 'litellm' | 'openrouter' | 'seed-git'
+  source: 'litellm' | 'openrouter'
   sourceRef: string
   fetchedAt: Date
 }

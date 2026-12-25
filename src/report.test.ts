@@ -2,8 +2,9 @@ import type { SQL } from 'bun'
 import { beforeEach, expect, test } from 'bun:test'
 import { migratedDb } from './pg/fixture.ts'
 import { describePg } from './pg/testing.ts'
-import { upsertRecords, type WriterRecord } from './pg/writer.ts'
+import { upsertRecords } from './pg/writer.ts'
 import { saveState } from './pg/state.ts'
+import type { UsageRecord } from './types.ts'
 import {
   formatSources,
   formatStats,
@@ -15,7 +16,7 @@ import {
 
 process.env.USAGE_MACHINE = 'Test Machine (Override)'
 
-const rec = (sourceId: string, o: Partial<WriterRecord> = {}): WriterRecord => ({
+const rec = (sourceId: string, o: Partial<UsageRecord> = {}): UsageRecord => ({
   sourceId,
   grain: 'message',
   ts: '2026-10-27T10:00:00.000Z',
@@ -97,12 +98,10 @@ describePg('report (Postgres)', () => {
   })
 
   test('api_credit is its own billing group and never lands under an IU key', async () => {
-    await upsertRecords(sql, 'gateway', [
-      rec('g1', {
-        authoritativeCostUsd: 7,
-        preclassified: { billing: 'api_credit', account: 'me', iuKey: 'personal' },
-      }),
-    ])
+    // The inference gateway writes its rows straight to Postgres; no collector produces this class.
+    await sql`
+      INSERT INTO usage.records (source, source_id, grain, ts, billing, account, cost_reported_usd, cost_usd, cost_source)
+      VALUES ('gateway', 'g1', 'message', '2026-10-27T10:00:00Z', 'api_credit', 'me', 7, 7, 'reported')`
     expect(await byKey('billing')).toEqual({ max: 2, api_key: 2, api_credit: 1 })
     expect(await byKey('iu_key')).toEqual({ personal: 1, 'athena-team': 1, '(n/a)': 3 })
     expect(await byKey('account')).toEqual({ 'iu (max)': 2, 'me (api_credit)': 1, '(n/a)': 2 })

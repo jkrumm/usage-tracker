@@ -331,12 +331,10 @@ export function entrypointLane(entrypoint: string | null | undefined): string | 
 // agent-gateway independently writes `~/.local/share/usage-tracker/agent-gateway-sessions.jsonl`,
 // one record per worker with `{ tool, project, tsStart, tsEnd }` — but keyed by
 // agent-gateway's own pre-run UUID, not the transcript session id claude-code
-// records, so there's no id to join on. litellm.ts solved the identical problem
-// for bridge rows by matching a record's timestamp into a session's
-// [tsStart, tsEnd] window instead; this does the same for claude-code rows,
-// additionally preferring a window whose `project` matches the row's cwd to
-// disambiguate concurrent agent-gateway sessions (litellm rows carry no cwd, so
-// litellm.ts can't do this) — ties fall back to the narrowest window.
+// records, so there's no id to join on. A record's timestamp is matched into a
+// session's [tsStart, tsEnd] window instead, preferring a window whose `project`
+// matches the row's cwd to disambiguate concurrent agent-gateway sessions —
+// ties fall back to the narrowest window.
 interface AgentGatewayWindow {
   tool: string
   project: string | null

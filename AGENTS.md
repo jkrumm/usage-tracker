@@ -11,7 +11,6 @@ push step.
 
 - `src/`: the pipeline, collectors, writer, prices and reports. Before changing anything under `src/`, Read `src/AGENTS.md`.
 - `launchd/install-agent.sh` — renders and (re)loads the LaunchAgent; `launchd/reload-lib.sh` (sourced by every installer) waits out the async `bootout` and retries `bootstrap`.
-- Backfill scripts and archive state import: see the backfill gotcha in `docs/gotchas/ingest-and-reports.md`.
 
 ## Validate
 

@@ -7,7 +7,6 @@ import { claudeCodeCollector } from './claude-code.ts'
 import { codexCollector } from './codex.ts'
 import { emailGatewayDefault } from './email-gateway.ts'
 import { hermesAgentCollector } from './hermes-agent.ts'
-import { litellmCollector } from './litellm.ts'
 import { opencodeCollector } from './opencode.ts'
 
 // The registry. Adding a source = write a collector and append it here. Paths
@@ -41,7 +40,6 @@ export const collectors: Collector[] = [
     project: 'prometheus-feuer-agent',
   }),
   opencodeCollector,
-  litellmCollector,
   astraCollector,
   athenaTeamchatDefault,
   emailGatewayDefault,

@@ -3,7 +3,7 @@
 Paths are from the repo root.
 
 - `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `quota-sample`, `pin`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
-  `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`, `prices-seed-history`.
+  `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`.
 - `src/ingest.ts` — the pipeline. One `connect()` (`src/pg/connect.ts`), each collector isolated, cursor and run
   bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `loadState`, `saveState` writes cursor, last run, status and note, `saveCursor` the cursor alone after a batch;
   `sources` counts rows from `usage.records`), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
@@ -52,9 +52,9 @@ Paths are from the repo root.
 - `src/pin.ts` — the `claude-usage` pin in Iris: `ingest` PUTs one board last (a meters row per account with its 5 h and weekly window, then a
   weekly-percent line chart from `usage.quota_samples`), or `pin [--dry-run]` on the CLI. A failure is logged, never fatal; see `docs/collectors.md` §Iris pin.
 - `src/collectors/athena-teamchat.ts` — Athena Teamchat's own spend from its Postgres (the team key's).
-- `src/prices/` (`normalize.ts`, `cost.ts`, `sync.ts`, `history.ts`, `aliases.ts`, `store.ts`) — the effective-dated
+- `src/prices/` (`normalize.ts`, `cost.ts`, `sync.ts`, `aliases.ts`, `store.ts`) — the effective-dated
   `usage.prices` table synced daily from LiteLLM (OpenRouter fallback) and the cost resolution that mirrors SQL
-  `usage.compute_cost`: `make prices-sync`, `make prices-seed-history` (one-off), `make install-prices-agent` (daily
+  `usage.compute_cost`: `make prices-sync`, `make install-prices-agent` (daily
   04:20, `com.jkrumm.usage-tracker-prices`, separate from the ingest agent).
 - `src/budget.ts` — `make budget`: the IU cap report (rolling 30 days per key, portal vs tracked per day and model,
   `--explain <model>`) over `usage.iu_portal_cost` / `iu_portal_total` and `usage.records` (`billing='api_key'`).

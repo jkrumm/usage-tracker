@@ -3,7 +3,7 @@
 none:        [docs/waves/**, docs/backfill/**, docs/reconciliation/**, docs/reports/**, src/prices/fixtures/**, bun.lock]
 sensitive:   [migrations/pg/**, src/pg/writer.ts, src/pg/migrate.ts, src/pg/state.ts, src/prices/cost.ts,
               src/prices/sync.ts, src/models.ts, src/iu-keys.ts, src/credit/**, src/reprice.ts,
-              src/backfill.ts, scripts/backfill-argo.ts, scripts/restamp-claude-code.ts,
+              scripts/restamp-claude-code.ts,
               launchd/*.sh]
 nits: 1
 ---
@@ -24,7 +24,7 @@ What failure looks like here:
 - **A migration rewrites history.** Migrations under `migrations/pg` are forward-only and applied files are never edited; the
   `usage` schema is the contract other repos read (`docs/usage-schema.md`). Check lock order, qualified names and backfills.
 - **A run aborts or double-counts.** One collector failing must not stop the rest; cursors advance only on success; the upsert
-  is idempotent on `(source, source_id)` and moves `ingested_at` on real change only; backfills are insert-only by default.
+  is idempotent on `(source, source_id)` and moves `ingested_at` on real change only.
 - **The credit pass miscounts.** `src/credit/` is the only writer of `usage.platform_cost` and `credit_cycles`: hourly
   throttle, accounts isolated from each other, strict response parsing, metered vs reconciled vs unspent.
 - **Secrets or key material leak.** Postgres URL and IU keys come through `secrets-run`, never `op`; a key's identity is a label,

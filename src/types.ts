@@ -76,8 +76,8 @@ export interface UsageRecord {
    */
   authoritativeCostUsd?: number | null
   /**
-   * Request outcome. Defaults to "ok"; sources that observe failures (the
-   * LiteLLM bridge) emit zero-token "error" rows so the error rate is queryable.
+   * Request outcome. Defaults to "ok"; sources that observe failures
+   * emit zero-token "error" rows so the error rate is queryable.
    */
   outcome?: Outcome
   /** Optional source-specific extras, persisted as JSON for later inspection. */

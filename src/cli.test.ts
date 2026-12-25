@@ -34,7 +34,6 @@ describe('a usage error exits 2 in one line, before connecting', () => {
     [['health', '--full'], 'unknown flag'],
     [['pg-migrate', '--dry-run'], 'unknown flag'],
     [['prices-sync', '--dry-run'], 'unknown flag'],
-    [['prices-seed-history', '--sinse', '2026-05-01'], 'unknown flag "--sinse"'],
   ]
   for (const [args, names] of cases) {
     test(args.join(' '), () => {

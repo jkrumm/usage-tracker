@@ -23,8 +23,8 @@
 - **Gateway mirror duplicates are marked, not deleted.** The audio/image gateway calls exist twice in `usage.records` (collector
   copy and the gateway's own Argo push); `usage.record_duplicates` marks the later copy (rule `gateway-mirror`,
   `usage.flag_gateway_duplicates()`), `usage.records_unique` is the view without them, `budget` and `stats` read it.
-  The matching is per store pair, one row per store per call (migration 0009), idempotent; `backfill-argo` runs it after
-  its write loop, so there is no manual step. Agent-workflows is the only writer of its own calls
+  The matching is per store pair, one row per store per call (migration 0009), idempotent; all of
+  its rows are retired sources, so nothing calls it any more. Agent-workflows is the only writer of its own calls
   (`docs/usage-schema.md` Duplicates).
 - **Billing vocabulary:** `billing` is `max` | `api_key` | `api_credit` | `unknown` (migration 0014 added `api_credit`: a request paid
   from a Claude subscription's API credit, written by the agent-workflows inference gateway straight to Postgres with

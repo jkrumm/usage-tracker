@@ -419,38 +419,32 @@ from 2026-10-28 15:30Z, the VPS instance since 2026-09-25, and every local row i
 `IGNORE_REPORTED_COST` in `src/pg/writer.ts` (vendor cost ignored, token-priced).
 
 Kept because history still runs over it: the `agent-gateway:*` lanes and the
-`agent-gateway-sessions.jsonl` attribution log (`claude-code`/`opencode`/`litellm` re-ingest upserts
+`agent-gateway-sessions.jsonl` attribution log (`claude-code`/`opencode` re-ingest upserts
 the lane, so dropping the join would rewrite old rows), the vendor-`reported`
 cost guard in `reprice`, and `classifyBilling`'s `agent-gateway-sessions` branch.
 
 ### LiteLLM bridge (retired)
 
-The local LiteLLM proxy and its logger were removed on 2026-09-04; the collector
-stays so the rows it ingested remain queryable. What follows describes how those
-rows were produced.
-
-The litellm source reads a newline-delimited JSON log written by a LiteLLM
-`CustomLogger` callback (`dotfiles/config/litellm/usage_logger.py`) — one line
-per request. The collector consumes it by byte offset so it never re-reads
-history. If the file is absent the collector reports not-present gracefully.
-
-Each line carries `ts_start` / `ts_end` / `duration_ms`, so the bridge's
-per-request latency is queryable directly.
+The local LiteLLM proxy and its logger were removed on 2026-09-04, the `litellm`
+collector on 2026-12-26 (migration 0044 removes its state row). The rows it wrote
+stay in `usage.records` (`source='litellm'`, one per request, key `request_id`),
+with the request's latency in `duration_ms` and the lane of the agent-gateway
+window that contained it. Failed requests are zero-token `outcome = 'error'` rows:
+Kimi-K2.6 was single-backend (Azure Sweden), so that error rate is the bridge's,
+not any one consumer's. `stats` counts only `outcome = 'ok'`.
 
 ### agent-gateway attribution
 
-The bridge logger sees only tokens — it has no way to know which agent-gateway tool
-(`check`, `review`, `research`, `implement`, …) caused a given request. To
-recover that, agent-gateway's `runSession` appends one record per worker to
+agent-gateway's `runSession` appended one record per worker to
 `~/.local/share/usage-tracker/agent-gateway-sessions.jsonl` with
-`{ tool, project, tsStart, tsEnd, outcome, durationMs, turns }`. The litellm
-collector loads this on every run and tags rows whose `ts` falls inside a
-window with `subTool` and `project`. When concurrent windows overlap, the
+`{ tool, project, tsStart, tsEnd, outcome, durationMs, turns }`, so a request can
+be traced to the tool (`check`, `review`, `research`, `implement`, …) whose window
+contains its timestamp. When concurrent windows overlap, the
 narrowest one wins (best-effort heuristic — small risk of misattribution under
 heavy parallel fan-out). Review's three internal phases are tagged separately
 as `review:router` / `review:angle` / `review:synthesis`.
 
-`claude-code.ts`'s `stampLane()` uses the same log for the identical reason,
+`claude-code.ts`'s `stampLane()` reads this log
 via `getAgentGatewayLane()` in `models.ts`, but only when a session has no
 `session_env` line at all: agent-gateway's own `session_env` write (since
 `disableAllHooks` skips the real SessionStart hook) has carried `lane`
@@ -460,8 +454,7 @@ resolves its lane straight from `getSessionLane()` like any other spawner-set
 never used when a line exists but its lane is null, which would otherwise
 mislabel a plain manual session that happens to overlap an agent-gateway window in
 time. The fallback additionally prefers a window whose `project` matches the
-claude-code row's own `cwd` over the narrowest-window heuristic above —
-claude-code rows carry a cwd, litellm rows don't.
+claude-code row's own `cwd` over the narrowest-window heuristic above.
 
 After the session lane and the window fallback, `stampLane()` falls back to the
 transcript's `entrypoint` (on every line, also kept as `raw.entrypoint`):
@@ -476,20 +469,6 @@ whichever window its rows overlapped, and lost its `wave`/`fleet` lane.
 
 Group by it with `make stats BY=lane`. `records.lane` is the CHECKed vocabulary `laneFor()` (`src/lane.ts`) derives
 from the collector's `subTool` at write time; there is no lane backfill step.
-
-### Bridge error rate
-
-Kimi-K2.6 is single-backend (Azure Sweden) and intermittently 5xx/429s, so its
-error rate is a property of the *bridge*, not of any one consumer — every source
-routed through it (Hermes, agent-gateway, OpenCode, …) sees the same rate. Rather than
-attribute it per source, the logger's `async_log_failure_event` writes a
-token-less `event: "error"` line whenever a request fails, and the collector
-ingests those as `outcome = 'error'` rows. A failed attempt the fallback later
-rescues still logs (the rescue is a separate success on `claude-sonnet-4-6-eu`),
-which is the correct signal for Kimi availability.
-
-`stats` counts only successful rows (`outcome = 'ok'`) so the error rows never
-dilute token/cost totals; the error rate surfaces in `make sources` as `err%`.
 
 ### Machine attribution
 

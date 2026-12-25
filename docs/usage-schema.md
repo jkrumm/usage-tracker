@@ -200,14 +200,6 @@ has the semantics of `db.upsertRecords`, into `records`:
 - **`reasoningFreeBefore`.** IU billed no `gpt-5.6-terra` reasoning tokens before 2026-10-16T08:55Z (`REASONING_FREE_BEFORE` in
   `writer.ts`). For such a row the column `reasoning_tokens` is written as 0 and the count is kept in `raw.reasoningTokensUnbilled`,
   so `compute_cost` bills the reasoning share only from the cutoff on. Rows from the cutoff on keep their count.
-- **Pre-classified input and insert-only (the history backfill).** A record may carry `preclassified: {billing, account, iuKey, machine?}`
-  (`WriterRecord`, `src/pg/writer.ts`): the writer takes them verbatim instead of calling `classifyBilling` / `resolveAccount` /
-  `resolveIuKey` (account still Max rows only, key still `iu` rows only; `machine: null` stores NULL). `WriteOptions.insertOnly` turns
-  the records statement into `ON CONFLICT DO NOTHING` and the sessions statement into a widening upsert (the span takes
-  `least`/`greatest`, a NULL attribute is filled by `coalesce`, lane, lane detail and every stored value stay; no parent-link
-  updates), for a source whose own writer owns its rows. A session split across insert-only runs therefore converges on the whole
-  span. Neither is set on any live collector path. `scripts/backfill-argo.ts` is insert-only for every source by default and
-  overwrites only with `--overwrite` (`make backfill-argo OVERWRITE=...`), see AGENTS.md.
 - **session_env.** The batch's `raw.sessionId`s are looked up in `usage.session_env` (`readSessionEnv`, one query per chunk) and
   passed to `classifyBilling` (optional `lookupBaseUrl` parameter, default: the hook-log lookup) and `resolveAccount`.
   `upsertSessionEnv` writes the table: `seen_at` is the hook line's own timestamp, the newest line wins (an older one changes
@@ -275,8 +267,8 @@ fallback, purpose}`), so the database CHECKs are its validator. Migration 0014 a
   `usage.records` (`records_api_credit_check`: `billing <> 'api_credit' OR (api_key IS NULL AND account IS NOT NULL)`), so a gateway bug
   fails the insert instead of leaking a credit row into an IU key's spend. A request the gateway sends on to IU is `api_key` with
   `api_key='personal'` as before. `stats --by billing` shows `api_credit` as its own group; `budget` and the IU portal reconciliation
-  read `billing='api_key'` only, so credit rows never count against a key's cap. The usage-tracker writer accepts `api_credit` on the
-  preclassified path (`mapBilling`, `backfill-argo`); `classifyBilling` never produces it, and the retired agent-gateway's
+  read `billing='api_key'` only, so credit rows never count against a key's cap. The usage-tracker writer never
+  produces `api_credit` (`classifyBilling`), and the retired agent-gateway's
   `flag_gateway_duplicates()` (migrations 0007-0009) does not concern this gateway.
 - **`credit_cycles`:** `(account, cycle_start)` → `cycle_end` (NULL until the billing day is known), `grant_usd`, `metered_usd` (what we
   summed from `api_credit` rows), `reconciled_usd` and `unspent_usd` (the provider's figure, once known), `closed_at`.
@@ -700,9 +692,8 @@ line, keeps the previous row, and makes the run exit 1. Per-token floats become 
 decimal point, so there is no float drift. OpenRouter time-of-day `overrides` map to an off-peak window when they share one
 rate set; endpoint-level `input_cache_write_1h` is not fetched (no OpenRouter-sourced alias needs a cache write).
 
-**History** (`make prices-seed-history`, one-off, idempotent): a blobless, history-limited clone of BerriAI/litellm in a temp
-dir, the file at the last commit of each UTC day from 2026-04-01, the same only-on-change rule per aliased model,
-`valid_from` = commit time, `source = 'seed-git'`, `source_ref` = sha. The clone is killed above 600 MB.
+**History:** the rows with `source = 'seed-git'` come from a finished load of LiteLLM's git history: the file at the last commit
+of each UTC day from 2026-04-01, the same only-on-change rule per aliased model, `valid_from` = commit time, `source_ref` = sha.
 
 **Aliases** (`src/prices/aliases.ts`, written by sync): `exact`, `suffix` (`[1m]`), `data` (chosen against measured spend),
 `manual`. `deepseek-v4.1-flash` (the most-used DeepSeek model here) maps to LiteLLM's first-party `deepseek/deepseek-v4-flash`:
@@ -767,7 +758,7 @@ call is two rows with the same key, model and token counts at timestamps millise
   is never both an original and a duplicate, and two identical calls of one store never merge (the interleaved
   `X_a, Y_a, X_b, Y_b` marks exactly two rows; 0007/0008 paired `b -> min(a.id)` and marked three). A call recorded by three
   stores keeps one row and marks two (22 gpt-image calls, $0.86 of marks that a strict one-pair-per-row rule would drop). Rows already in a pair are skipped, so the function
-  is idempotent; `scripts/backfill-argo.ts` runs it after its write loop. 2,278 rows, $72.34 (2026-10: $31.2) on the personal
+  is idempotent; nothing calls it any more. 2,278 rows, $72.34 (2026-10: $31.2) on the personal
   key, the same rows before and after 0009 (13 rows only changed which row of their call is named as the original). All of
   them are retired sources.
 - **Cutover rules** (`usage.flag_cutover_duplicates()`, migration 0018, called by the repair pass, idempotent): the agw inference gateway
@@ -796,5 +787,5 @@ call is two rows with the same key, model and token counts at timestamps millise
 **Costs that changed in Wave 2.** History is not repriced, with three exceptions. The backfill priced every row through
 `usage.prices` (catalog plus overrides), not the retired `src/pricing.ts`; migration 0006 repriced 46,617 DeepSeek rows; and 4,217
 rows ($69.65 in the old store, e.g. `v3` ElevenLabs without token counts) now carry NULL cost, `cost_source = 'none'`, because no price
-exists. `cost_reported_usd` is verbatim. The previous costs stay readable in the SQLite archive `~/.local/share/usage-tracker/usage.db`
-and in the untouched VPS table `argo.usage_record`.
+exists. `cost_reported_usd` is verbatim. The previous costs stay readable in the SQLite archive `~/.local/share/usage-tracker/usage.db`;
+Argo dropped its own table.

@@ -12,7 +12,7 @@ dashboard reads the same schema.
 
 ## What it ingests
 
-> **Retired 2026-10-29.** The `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and `audio-gateway-vps` collectors were removed with the gateways (agent-workflows posts its own usage). Their historical rows stay queryable.
+> **Retired 2026-10-29.** The `agent-gateway-opencode`, `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway` and `audio-gateway-vps` collectors were removed with the gateways (agent-workflows posts its own usage). The `litellm` collector followed on 2026-12-26, after the local LiteLLM proxy it read was removed. Their historical rows stay queryable.
 >
 > **Renamed 2026-10-13.** The `agent-gateway-iu` / `agent-gateway-sessions` sources, the `agent-gateway:<tool>` lanes and the `AGENT_GATEWAY_SESSIONS_USAGE_LOG` override carry the service's name on both sides. Stored rows and jsonl sinks were migrated in place — see `docs/history/agent-gateway-rename-migration.md`.
 
@@ -23,7 +23,6 @@ dashboard reads the same schema.
 | `hermes` | `~/.hermes/state.db` → `sessions` | session | `id` | working |
 | `opencode` | `~/.local/share/opencode/opencode.db` → `message` (per assistant turn), session-grain fallback if that table is absent | message | message `id` (session `id` on the fallback) | working — OpenCode was re-added 2026-09-23; removed 2026-09-04 → 2026-09-23, historical rows from before the removal stay queryable |
 | `feuer` | `~/IuRoot/prometheus-feuer-agent/state/hermes/state.db` → `sessions` (full re-read via `sqlite3`) | session | `id` | working |
-| `litellm` | `~/.local/share/usage-tracker/litellm.jsonl` (offset-incremental) | message | `request_id` | historical rows only — the local LiteLLM proxy was removed 2026-09-04; the collector reports not-present |
 
 Each source records tokens; almost none records reliable cost. So the tracker
 computes one comparable cost for every row from the effective-dated price
@@ -72,9 +71,8 @@ straight from that join, same as any other spawner-set `USAGE_LANE`.
 `getAgentGatewayLane()` (`src/models.ts`) is the fallback for a session with no
 session_env line at all (pruned, or older than the fix) — it re-derives the
 lane by matching the row's timestamp into a [`tsStart`,`tsEnd`] window from
-agent-gateway's independent `agent-gateway-sessions.jsonl` attribution log (same
-time-window technique the retired `litellm` collector used, since the two logs
-share no session id to join on directly), preferring a window whose `project`
+agent-gateway's independent `agent-gateway-sessions.jsonl` attribution log (it
+shares no session id with the transcripts to join on directly), preferring a window whose `project`
 matches the row's cwd to disambiguate concurrent agent-gateway sessions.
 `stampLane()` (`src/collectors/claude-code.ts`) only calls this fallback when
 `getSessionLane()` returns `undefined` (no line at all) and the entrypoint is

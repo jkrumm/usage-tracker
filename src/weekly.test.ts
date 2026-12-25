@@ -13,8 +13,9 @@ import { join } from 'node:path'
 import { loadChanges, parseChanges, type ChangeRecord } from './changes.ts'
 import { migratedDb } from './pg/fixture.ts'
 import { describePg } from './pg/testing.ts'
-import { upsertRecords, type WriterRecord } from './pg/writer.ts'
+import { upsertRecords } from './pg/writer.ts'
 import { ZERO_CACHE_ALLOW } from './report.ts'
+import type { UsageRecord } from './types.ts'
 import {
   FINDING_THRESHOLDS,
   formatWeekly,
@@ -584,7 +585,7 @@ describePg('weekly report', () => {
     const sql = await db.sql()
     const W33 = Date.parse('2026-08-10T00:00:00Z')
     const W32 = W33 - 7 * 86_400_000
-    const gateway = (prefix: string, n: number, workflow: string, base: number): WriterRecord[] =>
+    const gateway = (prefix: string, n: number, workflow: string, base: number): UsageRecord[] =>
       Array.from({ length: n }, (_, i) => ({
         sourceId: `${prefix}${i}`,
         grain: 'message',

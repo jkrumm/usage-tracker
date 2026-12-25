@@ -10,12 +10,11 @@ import type { Billing, StoredBilling, UsageRecord, Workspace } from '../types.ts
 import { readSessionEnv, sessionEnvLookups } from './session-env.ts'
 import { aggregateSessions, parentSessionKey, sessionKey, type SessionInput } from './sessions.ts'
 
-// The Postgres write path for usage.records and usage.sessions (docs/usage-schema.md). Same job as
-// db.upsertRecords for SQLite, with three differences: the key is (source, source_id) and machine an attribute,
-// cost is computed IN SQL by usage.compute_cost (the one pricing implementation), and every record with a session id
-// is linked to a usage.sessions row. Nothing calls this yet: the ingest pipeline is still SQLite until the next step.
+// The Postgres write path for usage.records and usage.sessions (docs/usage-schema.md): the key is (source, source_id) and
+// machine an attribute, cost is computed IN SQL by usage.compute_cost (the one pricing implementation), and every record
+// with a session id is linked to a usage.sessions row.
 
-/** Rows per round trip pair (sessions + records). Large enough for the ~850k-row backfill, small enough to stay fast to plan. */
+/** Rows per round trip pair (sessions + records). Large enough for a `--full` re-scan, small enough to stay fast to plan. */
 const CHUNK = 500
 
 /** `records.duration_ms` is an int4 (~24.8 days). A longer span (a Hermes session open for weeks) saturates instead of failing the whole batch. */
@@ -37,30 +36,7 @@ export interface WriteOptions {
   defaultWorkspace?: Workspace | null
   /** Stamped as `ingested_at` of inserted and changed rows; default the database's now(). */
   now?: Date
-  /**
-   * Insert-if-absent: a record whose (source, source_id) exists is left untouched (ON CONFLICT DO NOTHING). An existing
-   * session keeps its lane and every stored attribute, but its span widens (least/greatest) and a NULL attribute is
-   * filled, so a session split across runs converges. For a backfill that must never overwrite what the source's own
-   * writer stored. `newRows` then counts the inserted rows; the rest of `processed` was skipped.
-   */
-  insertOnly?: boolean
 }
-
-/**
- * Values decided upstream (the historical backfill: rows were classified when the session_env logs still existed).
- * The writer takes them verbatim instead of re-running classifyBilling / resolveAccount / resolveIuKey, and still applies
- * the column rules: `account` only on `max` and `api_credit` rows, `apiKey` only on `iu` rows. `machine: null` stores NULL instead of the
- * writer host's machine; `undefined` keeps the default.
- */
-export interface Preclassified {
-  billing: Billing
-  account: string | null
-  iuKey: string | null
-  machine?: string | null
-}
-
-/** A record the writer accepts; `preclassified` is optional and absent on every live collector path. */
-export type WriterRecord = UsageRecord & { preclassified?: Preclassified }
 
 export interface WriteSummary {
   processed: number
@@ -112,7 +88,7 @@ interface Row {
 /** One record to its usage.records row (undefined fields are NULL: they are dropped from the JSON payload). */
 function toRow(
   source: string,
-  r: WriterRecord,
+  r: UsageRecord,
   opts: WriteOptions,
   machine: string | null,
   env: ReturnType<typeof sessionEnvLookups>,
@@ -120,23 +96,17 @@ function toRow(
   const norm = normalizeModel(r.model)
   const model = norm ? baseModel(norm) : null
   const rawSessionId = str(r.raw?.sessionId)
-  const pre = r.preclassified
-  const classified = pre
-    ? pre.billing
-    : classifyBilling(source, r.model, rawSessionId, str(r.raw?.backend), env.baseUrl)
+  const classified = classifyBilling(
+    source,
+    r.model,
+    rawSessionId,
+    str(r.raw?.backend),
+    env.baseUrl,
+  )
   const billing = mapBilling(classified)
-  const account = pre
-    ? classified === 'max' || classified === 'api_credit'
-      ? pre.account
-      : null
-    : resolveAccount({ billing: classified, raw: r.raw }, env.account)
+  const account = resolveAccount({ billing: classified, raw: r.raw }, env.account)
   const apiKey =
-    classified === 'iu'
-      ? pre
-        ? pre.iuKey
-        : resolveIuKey({ source, billing: classified, raw: r.raw })
-      : null
-  if (pre && pre.machine !== undefined) machine = pre.machine
+    classified === 'iu' ? resolveIuKey({ source, billing: classified, raw: r.raw }) : null
   const { lane, detail } = laneFor(r.subTool ?? null, source, r.raw)
 
   const cacheWrite = tokens(r.cacheWriteTokens)
@@ -287,7 +257,7 @@ const excluded = CONTENT.map(incoming).join(', ')
 const current = CONTENT.map((c) => `t.${c}`).join(', ')
 const assign = CONTENT.map((c) => `${c} = ${incoming(c)}`).join(', ')
 
-const recordsSql = (insertOnly: boolean): string => `
+const RECORDS_SQL = `
 WITH up AS (
   INSERT INTO usage.records AS t
     (source, source_id, ${CONTENT.join(', ')}, ingested_at)
@@ -306,12 +276,8 @@ WITH up AS (
   CROSS JOIN LATERAL usage.compute_cost(r.model, r.ts, r.input_tokens, r.output_tokens, r.cache_read_tokens,
          r.cache_write_5m_tokens, r.cache_write_1h_tokens, r.reasoning_tokens, r.grain, r.cost_reported_usd) AS c
   ORDER BY r.source_id
-  ON CONFLICT (source, source_id) ${
-    insertOnly
-      ? 'DO NOTHING'
-      : `DO UPDATE SET ${assign}, ingested_at = EXCLUDED.ingested_at
-  WHERE (${current}) IS DISTINCT FROM (${excluded})`
-  }
+  ON CONFLICT (source, source_id) DO UPDATE SET ${assign}, ingested_at = EXCLUDED.ingested_at
+  WHERE (${current}) IS DISTINCT FROM (${excluded})
   RETURNING (xmax = 0) AS inserted
 )
 SELECT count(*) FILTER (WHERE inserted)::int AS inserted, count(*)::int AS written FROM up`
@@ -325,22 +291,6 @@ const merge = (col: string): string =>
 // (a session first seen through its subagent requests alone): a subagent record never demotes an interactive session.
 const TAKE_LANE = `(EXCLUDED.lane <> 'subagent' AND (s.lane = 'subagent' OR ${EARLIER}))`
 
-// Insert-only never touches what a session already says (lane, lane_detail, a stored attribute), but a backfilled record
-// may reach back before the stored span or after it, and a session split across runs must converge on the whole one: the
-// span widens and an attribute that is still NULL is filled.
-const INSERT_ONLY_SESSION_UPDATE = `DO UPDATE SET
-  account = coalesce(s.account, EXCLUDED.account),
-  billing = coalesce(nullif(s.billing, 'unknown'), nullif(EXCLUDED.billing, 'unknown'), 'unknown'),
-  api_key = coalesce(s.api_key, EXCLUDED.api_key),
-  machine = coalesce(s.machine, EXCLUDED.machine),
-  model = coalesce(s.model, EXCLUDED.model),
-  effort = coalesce(s.effort, EXCLUDED.effort),
-  repo = coalesce(s.repo, EXCLUDED.repo),
-  issue_id = coalesce(s.issue_id, EXCLUDED.issue_id),
-  run_id = coalesce(s.run_id, EXCLUDED.run_id),
-  first_ts = least(s.first_ts, EXCLUDED.first_ts),
-  last_ts = greatest(s.last_ts, EXCLUDED.last_ts)`
-
 // Within the lane the session keeps, its detail is filled from the batch: the stored keys win, a key the stored detail lacks
 // (the factory role of a session whose hook line arrived late, a subagent type) is added, and a stored `unknown` subagent
 // type is replaced by a known one (the sidecar that names it was not mirrored yet).
@@ -350,7 +300,7 @@ const LANE_DETAIL_FILL = `nullif(
             THEN jsonb_build_object('subagent_type', EXCLUDED.lane_detail->>'subagent_type') ELSE '{}'::jsonb END,
     '{}'::jsonb)`
 
-const sessionsSql = (insertOnly: boolean): string => `
+const SESSIONS_SQL = `
 INSERT INTO usage.sessions AS s
   (source, source_session_id, lane, lane_detail, account, billing, api_key, machine, model, effort, repo, issue_id, run_id,
    first_ts, last_ts)
@@ -360,10 +310,7 @@ FROM jsonb_to_recordset($1::text::jsonb) AS j(
        source_session_id text, lane text, lane_detail jsonb, account text, billing text, api_key text, machine text,
        model text, effort text, repo text, issue_id text, run_id text, first_ts timestamptz, last_ts timestamptz)
 ORDER BY j.source_session_id
-ON CONFLICT (source, source_session_id) ${
-  insertOnly
-    ? INSERT_ONLY_SESSION_UPDATE
-    : `DO UPDATE SET
+ON CONFLICT (source, source_session_id) DO UPDATE SET
   lane = CASE WHEN ${TAKE_LANE} THEN EXCLUDED.lane ELSE s.lane END,
   lane_detail = CASE WHEN ${TAKE_LANE} THEN EXCLUDED.lane_detail ELSE ${LANE_DETAIL_FILL} END,
   account = ${merge('account')},
@@ -379,11 +326,6 @@ ON CONFLICT (source, source_session_id) ${
   run_id = ${merge('run_id')},
   first_ts = least(s.first_ts, EXCLUDED.first_ts),
   last_ts = greatest(s.last_ts, EXCLUDED.last_ts)`
-}`
-const RECORDS_SQL = recordsSql(false)
-const SESSIONS_SQL = sessionsSql(false)
-const RECORDS_INSERT_ONLY_SQL = recordsSql(true)
-const SESSIONS_INSERT_ONLY_SQL = sessionsSql(true)
 
 // Parents resolve after the sessions exist (a parent can sit in the same batch); a link is never erased or invented.
 const PARENTS_SQL = `
@@ -418,10 +360,10 @@ WHERE c.source = $1::text AND c.lane = 'subagent' AND c.parent_session_id IS NUL
 export async function upsertRecords(
   sql: SQL,
   source: string,
-  records: WriterRecord[],
+  records: UsageRecord[],
   opts: WriteOptions = {},
 ): Promise<WriteSummary> {
-  const bySourceId = new Map<string, WriterRecord>()
+  const bySourceId = new Map<string, UsageRecord>()
   for (const r of records) {
     if (Number.isNaN(Date.parse(r.ts))) {
       log.warn(
@@ -455,13 +397,13 @@ export async function upsertRecords(
 
     const inserted = await sql.begin(async (tx) => {
       if (sessions.length > 0) {
-        await tx.unsafe(opts.insertOnly ? SESSIONS_INSERT_ONLY_SQL : SESSIONS_SQL, [
+        await tx.unsafe(SESSIONS_SQL, [
           payload(sessions.map((s) => ({ ...s, lane_detail: s.lane_detail ?? undefined }))),
           source,
         ])
         const linked = sessions.filter((s) => s.parent_key)
         for (const s of linked) links.set(s.source_session_id, s.parent_key as string)
-        if (linked.length > 0 && !opts.insertOnly) {
+        if (linked.length > 0) {
           await tx.unsafe(PARENTS_SQL, [
             payload(
               linked.map((s) => ({
@@ -473,18 +415,14 @@ export async function upsertRecords(
           ])
         }
       }
-      const [counts] = await tx.unsafe(opts.insertOnly ? RECORDS_INSERT_ONLY_SQL : RECORDS_SQL, [
-        payload(rows),
-        source,
-        now,
-      ])
+      const [counts] = await tx.unsafe(RECORDS_SQL, [payload(rows), source, now])
       return Number(counts.inserted)
     })
     newRows += inserted
   }
   // A parent whose records sit in a later chunk of this call did not exist yet when its child's chunk linked: resolve
   // every link of the call once more now that all the sessions are written.
-  if (links.size > 0 && !opts.insertOnly) {
+  if (links.size > 0) {
     const pairs = [...links].map(([source_session_id, parent_key]) => ({
       source_session_id,
       parent_key,
@@ -492,6 +430,6 @@ export async function upsertRecords(
     for (let i = 0; i < pairs.length; i += CHUNK)
       await sql.unsafe(PARENTS_SQL, [payload(pairs.slice(i, i + CHUNK)), source])
   }
-  if (source === 'claude-code' && !opts.insertOnly) await sql.unsafe(SUBAGENT_PARENTS_SQL, [source])
+  if (source === 'claude-code') await sql.unsafe(SUBAGENT_PARENTS_SQL, [source])
   return { processed: records.length, newRows }
 }

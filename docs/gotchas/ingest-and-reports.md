@@ -31,38 +31,23 @@
   The next successful run overwrites the `error` row.
 - **agent-gateway and audio-gateway collectors are retired (2026-10-29, Wave 11).** The gateways stopped; agent-workflows
   posts its own rows (`source='agent-workflows'`), so no collector reads them. Removed: `agent-gateway-opencode`,
-  `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.
+  `agent-gateway-iu`, `agent-gateway-sessions`, `audio-gateway`, `audio-gateway-vps` (and earlier `research-gateway`). The `litellm` collector (the local LiteLLM bridge's log) went on 2026-12-26, its state row with migration 0044. The `modelpick` collector is retired too (2026-12-08): the inference gateway records its calls since 2026-11-02, and its stored rows stay.
   Migration 0029 deleted the `usage.collector_state` rows of these retired sources, so `sources` lists only live keys.
   **Historical rows stay** — never delete or rewrite them; `reprice` is the only thing that moves a cost, and the Wave 2
-  exceptions are listed under "Costs that changed in Wave 2" below. What still reads that history: claude-code / opencode /
-  litellm re-ingest uses the `agent-gateway:*` lanes and the `agent-gateway-sessions.jsonl` attribution log
+  exceptions are listed under "Costs that changed in Wave 2" below. What still reads that history: claude-code / opencode
+  re-ingest uses the `agent-gateway:*` lanes and the `agent-gateway-sessions.jsonl` attribution log
   (`models.ts`), `reprice` skips their provider-reported costs (`cost_reported_usd`), and `classifyBilling` keeps its `agent-gateway-sessions`
   branch. Evidence: `docs/reconciliation/2026-10-29-agent-workflows.md`.
-- **Backfill scripts.** <!-- CANARY-BACKFILL-2049 -->
-  `scripts/backfill-argo.ts` (`make backfill-argo`, `DRYRUN=1`, insert-only unless `OVERWRITE=`), `scripts/backfill-proof.ts`, `src/backfill.ts` — the one-off, re-runnable
-  history backfill of Argo's `argo.usage_record` (dumped read-only over ssh into `~/.local/share/usage-tracker/backfill/`) and the SQLite
-  archive into `usage.records` / `usage.sessions`; it writes the proof `docs/backfill/<date>-argo-usage-record.md`.
-  `scripts/import-sqlite-state.ts` (`make import-sqlite-state`), `src/backfill-state.ts` — the archive's state tables into `usage.*`.
-- **The backfill is insert-only by default.** `backfill-argo` writes billing / account / IU key as stored (`Preclassified` on
-  the writer record) and prices everything but `cost_source = 'reported'` rows in SQL. For every source a row that exists is
-  left alone (the live pipeline owns it); a session widens its span (`least`/`greatest`) and fills NULL attributes, so a
-  session split across runs converges; records stay `DO NOTHING`. Overwriting (the initial load, a repair of one source) is
-  explicit: `make backfill-argo OVERWRITE=all|<source,...>` rewrites those sources' rows whose content differs, and refuses to
-  run while the ingest LaunchAgent is loaded (`launchctl print gui/$UID/com.jkrumm.usage-tracker`) unless `FORCE=1`, because
-  ingest rewrites the same keys. After its write loop it runs `usage.flag_gateway_duplicates()` and prints the count. The
-  proof document `docs/backfill/2026-10-30-argo-usage-record.md` is a record of the first load (it ran with the old default,
-  `agent-workflows` only); its numbers stand. The state import (`import-sqlite-state`) never overwrites a cursor, and a
-  `session_env` line only replaces an older one (the shared `upsertSessionEnv`).
 - **Costs that changed in Wave 2** (the only exceptions to "history is never repriced"). (1) The backfill priced every row
   through `usage.prices` (the catalog plus `price_overrides`), not through the retired `src/pricing.ts`, so a re-derived
   `cost_usd` can differ from the SQLite/Argo one. (2) Migration `0006` moved the DeepSeek schedule to the catalog's and
   `reprice` repriced 46,617 DeepSeek rows. (3) 4,217 rows ($69.65 in the old store, e.g. `v3` ElevenLabs without token counts)
   now have NULL cost with `cost_source = 'none'`, because no price exists for them. Provider-reported costs
   (`cost_reported_usd`, `cost_source = 'reported'`) are verbatim. The old costs are not lost: the SQLite archive
-  `~/.local/share/usage-tracker/usage.db` (`records.cost_usd`) and the untouched VPS table `argo.usage_record`
-  (`cost_usd`, keyed `(source, source_id, machine)`) keep them; compare there before judging a delta.
-- **The SQLite file `~/.local/share/usage-tracker/usage.db` is an archive**, the source of the one-off backfill. Nothing in
-  the pipeline opens it; never delete or modify it. Collectors still read their sources' own stores (Hermes, Feuer,
+  `~/.local/share/usage-tracker/usage.db` (`records.cost_usd`) keeps them; compare there before judging a delta. Argo dropped its own
+  table; `docs/backfill/2026-10-30-argo-usage-record.md` is the record of that load.
+- **The SQLite file `~/.local/share/usage-tracker/usage.db` is an archive**, the source of the finished history load. Nothing in
+  this repo opens it; never delete or modify it. Collectors still read their sources' own stores (Hermes, Feuer,
   OpenCode, the Athena archive) with `bun:sqlite` / `sqlite3`, read-only.
 - **claude-code is stored in batches.** After 64 MiB of new transcript bytes, at the end of a file, it hands over what it
   read (`CollectContext.onBatch`): session lines, records, events, then the cursor, always the whole offsets map (under `--full` too, so a
