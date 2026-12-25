@@ -5,7 +5,7 @@ seat:
   tier: opus
   effort: medium
   why: "Seat: opus because the deletion of about 3,200 lines reaches into the writer whose SQL must stay as it is"
-after: [sw-ut-check, sw-ut-cadence, sw-ut-strict-input]
+after: [ sw-ut-check, sw-ut-cadence, sw-ut-strict-input ]
 paths:
   - "scripts"
   - "src/backfill.ts"
@@ -13,6 +13,8 @@ paths:
   - "src/prices/history.ts"
   - "src/pg/writer.ts"
   - "src/collectors/litellm.ts"
+issue: 11029
+outcome: done
 facts:
   why: |-
     Three one-time loads are done and still shipped, about 3,000 lines with tests. The backfill cannot run again: argo dropped its source table. The writer keeps two options only for it. The litellm collector reads a log nobody has written since the bridge was retired.
