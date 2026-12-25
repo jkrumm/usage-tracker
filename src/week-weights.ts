@@ -36,12 +36,13 @@ export async function storeWeekWeights(
     offers?: readonly Offer[] | undefined
   } = {},
 ): Promise<StoredWeight[]> {
-  const now = opts.now ?? new Date()
-  const from = new Date(now.getTime() - (opts.days ?? FIT_DAYS) * 86_400_000)
   const offers = opts.offers ?? OFFERS
   return sql.begin('ISOLATION LEVEL REPEATABLE READ', async (tx) => {
     // One store at a time (ingest and the CLI may meet). Taken before the first read, so the second one sees the first's rows.
     await tx`LOCK TABLE usage.week_weights IN SHARE ROW EXCLUSIVE MODE`
+    // The clock is read under the lock, so the stamps follow the order the stores commit in.
+    const now = opts.now ?? new Date()
+    const from = new Date(now.getTime() - (opts.days ?? FIT_DAYS) * 86_400_000)
     // A plan spelled another way (the CLI renamed it) would leave its accounts without a figure and say nothing.
     const plans = (await tx`SELECT DISTINCT kind FROM usage.account_plans`) as { kind: string }[]
     const unknown = plans.map((p) => p.kind).filter((k) => !Object.hasOwn(WEEK_UNITS, k))
