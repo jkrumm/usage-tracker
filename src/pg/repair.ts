@@ -5,6 +5,7 @@ import {
   classifyRepo,
   issueFromPath,
   renameRepo,
+  NOT_A_REPO_NAME,
   THROWAWAY_NAME,
   workspaceFor,
   type KnownRepos,
@@ -256,23 +257,24 @@ async function applyTuples(db: Db, sql: string, rules: TupleRule[]): Promise<Par
 }
 
 /**
- * A stored throwaway directory name (the gateway writes `repo` itself, from the checkout's name) is no repo: back to
- * NULL, so the later stages may fill what a caller or the session evidence says. A stored evidence verdict naming one
+ * A stored throwaway directory name (the gateway writes `repo` itself, from the checkout's name) or a glob read off a
+ * tool command is no repo: back to NULL, so the later stages may fill what a caller or the session evidence says. A stored evidence verdict naming one
  * becomes `none`, or stage 3 would write it back.
  */
 async function eraseThrowawayRepos(db: Db, c: Ctx): Promise<number> {
+  const noRepo = `${THROWAWAY_NAME.source}|${NOT_A_REPO_NAME.source}`
   const records = await count(
     db,
     `UPDATE usage.records r SET repo = NULL, ingested_at = ${c.now} WHERE r.repo ~ $1 AND ${c.rec}`,
-    [THROWAWAY_NAME.source],
+    [noRepo],
   )
   const sessions = await count(
     db,
     `UPDATE usage.sessions s SET repo = NULL WHERE s.repo ~ $1 AND ${c.ses}`,
-    [THROWAWAY_NAME.source],
+    [noRepo],
   )
   await db.unsafe(`UPDATE usage.session_repo SET repo = NULL, evidence = 'none' WHERE repo ~ $1`, [
-    THROWAWAY_NAME.source,
+    noRepo,
   ])
   return records + sessions
 }

@@ -28,6 +28,8 @@ const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([
  * must stay valid in both JavaScript and Postgres.
  */
 export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|oc-smoke|work)$/
+/** A glob, variable or placeholder from a tool command (`SourceRoot/*`, `$REPO`, `<repo>`) is no directory name. Valid in JavaScript and Postgres, as above. */
+export const NOT_A_REPO_NAME = /[^A-Za-z0-9._/-]/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
 /** The home of a factory team member (`queue-manager`, `basalt-maintainer`): its work is the factory's. */
@@ -198,9 +200,10 @@ export function normalizeRepo(project: string | null | undefined): string | null
   const m = ROOT.exec(project.trim())
   if (!m) return null
   const [, root, dir, sub] = m
-  if (!dir || dir.startsWith('.') || THROWAWAY_NAME.test(dir)) return null
+  if (!dir || dir.startsWith('.') || THROWAWAY_NAME.test(dir) || NOT_A_REPO_NAME.test(dir))
+    return null
   if (dir === 'worktrees') {
-    if (!sub || sub.startsWith('.')) return null
+    if (!sub || sub.startsWith('.') || NOT_A_REPO_NAME.test(sub)) return null
     if (root === 'SourceRoot') return sub
     if (IU_SLUGS.has(sub)) return `iu/${sub}`
     return IU_WORKTREES.find(([re]) => re.test(sub))?.[1] ?? null

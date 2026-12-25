@@ -143,6 +143,17 @@ describePg('repairAttribution', () => {
     expect((await run()).repo).toBe(0)
   })
 
+  test('a stored glob is erased from records, sessions and the evidence verdict', async () => {
+    const session = await putSession('globbed', { repo: '*' })
+    await db`INSERT INTO usage.session_repo (session_id, repo, evidence) VALUES (${session}, '*', 'transcript-paths')`
+    await put({ id: 'glob', session, repo: '*' })
+    await run()
+    expect((await rec('glob')).repo).toBeNull()
+    const verdicts =
+      await db`SELECT repo, evidence FROM usage.session_repo WHERE session_id = ${session}`
+    expect(verdicts[0]).toEqual({ repo: null, evidence: 'none' })
+  })
+
   test('workspace is derived only when NULL', async () => {
     await put({ id: 'iu', project: '/Users/x/IuRoot/epos-tool-athena' })
     await put({ id: 'src', project: '/Users/x/SourceRoot/argo' })

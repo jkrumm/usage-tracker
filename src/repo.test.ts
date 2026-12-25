@@ -57,6 +57,11 @@ describe('normalizeRepo', () => {
     expect(normalizeRepo('/Users/jkrumm/IuRoot/.wt/x')).toBeNull()
   })
 
+  test('a glob, variable or placeholder in place of a directory is null', () => {
+    for (const dir of ['*', '*.ts', '$REPO', '{argo,vps}', '<repo>', 'worktrees/*'])
+      expect(normalizeRepo(`/Users/jkrumm/SourceRoot/${dir}/src`)).toBeNull()
+  })
+
   test('bare roots, scratch directories, non-paths and empties are null', () => {
     expect(normalizeRepo('/Users/jkrumm/SourceRoot')).toBeNull()
     expect(normalizeRepo('/Users/jkrumm/SourceRoot/')).toBeNull()
