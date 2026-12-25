@@ -213,7 +213,7 @@ has the semantics of `db.upsertRecords`, into `records`:
   `upsertSessionEnv` writes the table: `seen_at` is the hook line's own timestamp, the newest line wins (an older one changes
   nothing but fills a NULL lane, account or factory role/session), `base_url` is replaced as given (NULL and `''` are real values: no gateway, a Max
   session), a missing lane, account, role or spawn key never erases a stored one. The hook-log parsing that fills it is `models.ts` (`useStoredSessionEnvs`, `pendingSessionEnvs`); `ingest` writes the lines
-the logs added or changed with `upsertSessionEnv` after a collector runs and before its batch is written.
+the logs added or changed with `upsertSessionEnv` before each batch of a collector is written.
 
 ### Sessions
 

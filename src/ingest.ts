@@ -397,7 +397,7 @@ function once<T>(fn: () => Promise<T>): () => Promise<T> {
 
 /**
  * Write the hook-log session_env lines that are new or changed into
- * usage.session_env. Runs after a collector and BEFORE the writer, so the
+ * usage.session_env. Runs before each batch of a collector is written, so the
  * writer's billing / account lookups (read from the table) see the lines of the
  * batch it is about to write.
  */
