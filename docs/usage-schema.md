@@ -67,7 +67,8 @@ Writers upsert on that key.
   `cache_write_1h_tokens`; plus `reasoning_tokens` (billed at the output rate *in addition* to `output_tokens`; a provider that reports reasoning nested inside its output count, as Anthropic, OpenAI and Hermes do, has it split out by the collector, and every reader of output volume adds the two) and `duration_ms` (a Claude Code reply: from the line that asked for it to its last line; most rows before 2026-12-22 11:00 UTC hold a wrong, far too small value and the cube does not count them).
 - Cost: `cost_reported_usd` (provider-stated, verbatim; NULL unless the provider stated a cost, never a placeholder 0),
   `cost_usd` (final), `cost_source` (`reported`|`prices`|`override`|`none`), `raw jsonb`.
-- Indexes: `ts`, `(model, ts)`, `session_id`, `repo`, `(account, ts)`, partial `issue_id`.
+- Indexes: `ts`, `(model, ts)`, `session_id`, `repo`, `(account, ts)`, partial `issue_id`, and partial `lane_detail->>'session'` over the
+  gateway records without a session (migration 0045: the factory reads a lead's not yet linked records by its key).
 
 ### sessions
 

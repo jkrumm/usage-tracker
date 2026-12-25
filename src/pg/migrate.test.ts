@@ -77,7 +77,7 @@ describePg('pg migrations', () => {
     ])
     const [{ n }] = await sql`
       SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname = 'usage' AND tablename = 'records'`
-    expect(n).toBe(8)
+    expect(n).toBe(9)
   })
 
   test('a changed applied file is refused', async () => {
