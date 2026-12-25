@@ -10,12 +10,13 @@ QUOTA_LABEL := com.jkrumm.usage-tracker-quota
 # ARGS (make test ARGS=src/prices) reaches the shell as an environment variable, never spliced into the command text.
 # --parallel=4: 4 worker processes cut the suite from ~14 s to ~7 s (measured, 658 tests); every Postgres suite owns a random
 # scratch database, so workers never share state. Raise it only with a measurement: the test slot is shared.
+# --timeout 30000: many suites create and migrate a database inside their first test, past bun's 5 s default on a loaded host.
 # JUnit: a factory slot sets FACTORY_JUNIT_DIR; only then does the run also write $(FACTORY_JUNIT_DIR)/usage-tracker.xml, so a red
 # run names its failed tests. Unset, the run and its output are unchanged.
 JUNIT = $(if $(FACTORY_JUNIT_DIR),--reporter=junit --reporter-outfile=$(FACTORY_JUNIT_DIR)/$(1).xml)
 export ARGS
 define RUN_TESTS
-@bun test --parallel=4 $(call JUNIT,usage-tracker) $$ARGS
+@bun test --parallel=4 --timeout 30000 $(call JUNIT,usage-tracker) $$ARGS
 endef
 
 help: ## Show this help

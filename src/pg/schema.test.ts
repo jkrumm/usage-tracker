@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 import { LANES } from '../lane.ts'
 import { migrate } from './migrate.ts'
 import { describePg, scratchDb } from './testing.ts'
@@ -9,9 +9,12 @@ describePg('usage schema constraints', () => {
     await expect(run()).rejects.toThrow()
   }
 
+  beforeAll(async () => {
+    await migrate(await db.connect())
+  })
+
   test('a record is unique on (source, source_id); machine is only an attribute', async () => {
     const sql = await db.connect()
-    await migrate(sql)
     await sql`INSERT INTO usage.records (source, source_id, grain, ts, machine) VALUES ('claude-code', 'req_1', 'message', now(), 'mini')`
     await fails(async () => {
       await sql`INSERT INTO usage.records (source, source_id, grain, ts, machine) VALUES ('claude-code', 'req_1', 'message', now(), 'macbook')`
@@ -37,10 +40,11 @@ describePg('usage schema constraints', () => {
 
   test('a session is unique per source and a record can point at it', async () => {
     const sql = await db.connect()
+    await sql`INSERT INTO usage.sessions (source, source_session_id, lane) VALUES ('t', 's-parent', 'worker')`
     await fails(async () => {
-      await sql`INSERT INTO usage.sessions (source, source_session_id, lane) VALUES ('t', 's-worker', 'worker')`
+      await sql`INSERT INTO usage.sessions (source, source_session_id, lane) VALUES ('t', 's-parent', 'worker')`
     })
-    const [s] = await sql`SELECT id FROM usage.sessions WHERE source_session_id = 's-worker'`
+    const [s] = await sql`SELECT id FROM usage.sessions WHERE source_session_id = 's-parent'`
     await sql`INSERT INTO usage.sessions (source, source_session_id, lane, parent_session_id) VALUES ('t', 'child', 'subagent', ${s.id})`
     await sql`INSERT INTO usage.records (source, source_id, grain, ts, session_id, cache_write_5m_tokens, cache_write_1h_tokens)
               VALUES ('t', 'r-session', 'message', now(), ${s.id}, 10, 20)`

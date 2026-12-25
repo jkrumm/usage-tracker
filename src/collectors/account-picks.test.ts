@@ -22,21 +22,21 @@ const state = async (): Promise<string | null> =>
   (await db`SELECT cursor FROM usage.collector_state WHERE source = 'account-picks'`)[0]?.cursor ??
   null
 
-beforeEach(async () => {
-  savedPicks = process.env.USAGE_ACCOUNT_PICKS
-  dir = mkdtempSync(join(tmpdir(), 'usage-tracker-picks-'))
-  file = join(dir, 'picks.jsonl')
-  process.env.USAGE_ACCOUNT_PICKS = file
-  db = await pg.reset()
-})
-
-afterEach(() => {
-  if (savedPicks === undefined) delete process.env.USAGE_ACCOUNT_PICKS
-  else process.env.USAGE_ACCOUNT_PICKS = savedPicks
-  rmSync(dir, { recursive: true, force: true })
-})
-
 describePg('collectPicks (Postgres)', () => {
+  beforeEach(async () => {
+    savedPicks = process.env.USAGE_ACCOUNT_PICKS
+    dir = mkdtempSync(join(tmpdir(), 'usage-tracker-picks-'))
+    file = join(dir, 'picks.jsonl')
+    process.env.USAGE_ACCOUNT_PICKS = file
+    db = await pg.reset()
+  })
+
+  afterEach(() => {
+    if (savedPicks === undefined) delete process.env.USAGE_ACCOUNT_PICKS
+    else process.env.USAGE_ACCOUNT_PICKS = savedPicks
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   test('incremental by offset, skips malformed lines and a half-written tail', async () => {
     writeFileSync(file, `${line('2026-10-24T16:00:00.000Z')}not json\n{"ts":"x"}\n`)
     expect(await collectPicks(db)).toBe(1)

@@ -5,9 +5,11 @@ import { recordingTelemetry } from 'basalt-server/test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { claudeEnvironmentRoots } from './claude-environments.ts'
 import { astraCollector } from './collectors/astra.ts'
 import { claudeCodeCollector } from './collectors/claude-code.ts'
 import { codexCollector } from './collectors/codex.ts'
+import { loadPlatformAccounts } from './credit/index.ts'
 import { passHealth } from './report.ts'
 import { backfillEvents, formatRunSummary, formatUnpricedLine, runIngest } from './ingest.ts'
 import { resetAgentGatewayWindowsCacheForTest, resetSessionBaseUrlsCacheForTest } from './models.ts'
@@ -26,6 +28,8 @@ const ENV_KEYS = [
   'USAGE_ASTRA_DIR',
   'USAGE_REMOTE_DIR',
   'AGENT_GATEWAY_SESSIONS_USAGE_LOG',
+  'HOME',
+  'USAGE_CLAUDE_ACCOUNTS',
 ] as const
 
 const ok: SyncResult = { ok: true, logsOk: true, codexOk: true, usageJsonlOk: true }
@@ -76,6 +80,9 @@ describePg('runIngest (Postgres)', () => {
     mkdirSync(join(dir, 'claude-logs'))
     mkdirSync(join(dir, 'codex-sessions'))
     writeFileSync(join(dir, 'astra.jsonl'), '')
+    // Both reach outside `dir` otherwise: the environment roots sit under HOME, and credit reads HOME's registry.
+    process.env.HOME = dir
+    process.env.USAGE_CLAUDE_ACCOUNTS = join(dir, 'no-such-accounts.json')
     process.env.USAGE_CLAUDE_PROJECTS_DIR = join(dir, 'claude-projects')
     process.env.USAGE_CLAUDE_LOGS_DIR = join(dir, 'claude-logs')
     process.env.USAGE_CODEX_SESSIONS_DIR = join(dir, 'codex-sessions')
@@ -104,6 +111,11 @@ describePg('runIngest (Postgres)', () => {
       FROM usage.collector_state cs WHERE cs.source = ${source}`
     return row
   }
+
+  test("a run reads neither this host's Claude environments nor its account registry", () => {
+    expect(claudeEnvironmentRoots()).toEqual([])
+    expect(loadPlatformAccounts()).toEqual([])
+  })
 
   test('the repair pass runs after the collectors at most hourly, and is skipped for a narrowed run', async () => {
     const repair = {

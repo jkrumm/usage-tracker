@@ -22,7 +22,7 @@ prices) creates and drops a `usage_test_<random>` database as the admin role; th
 without either those suites skip with the reason in their name (a green run with skips proves nothing: check the count). No test touches the network.
 Scratch names are strictly `usage_test_<12 hex>` and `src/pg/testing.ts`
 (`assertScratchName`) refuses to create or drop any other name. `ARGS` (`make test ARGS=src/prices`) reaches the shell as an
-environment variable, never spliced into the command text. The suite runs with `bun test --parallel=4` (7 s instead of 14 s per check). With `FACTORY_JUNIT_DIR` set, `make test` also writes `usage-tracker.xml` there (JUnit); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
+environment variable, never spliced into the command text. The suite runs with `bun test --parallel=4 --timeout 30000` (7 s instead of 14 s per check; many suites migrate a database inside their first test, past bun's 5 s default on a loaded host). With `FACTORY_JUNIT_DIR` set, `make test` also writes `usage-tracker.xml` there (JUnit); a new suite must keep its state private (a `scratchDb()` database, a `mkdtemp` directory), never a fixed path or name.
 
 ## Deploy
 

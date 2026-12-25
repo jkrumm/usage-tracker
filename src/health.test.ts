@@ -19,9 +19,12 @@ import {
 const pg = migratedDb()
 let sql: SQL
 
-beforeEach(async () => {
-  sql = await pg.reset()
-})
+/** Inside a database block only: the pure tests of this file must not wait for Postgres. */
+function freshDb(): void {
+  beforeEach(async () => {
+    sql = await pg.reset()
+  })
+}
 
 /** Records of a source at the given timestamps; only `source` and `ts` matter to the freshness judgement. */
 async function seed(rows: Array<[string, string]>): Promise<void> {
@@ -40,6 +43,8 @@ const present = (source: string, staleAfterHours: number | null) => ({
 })
 
 describePg('staleSources (Postgres)', () => {
+  freshDb()
+
   test('flags a source whose newest row is older than its cadence', async () => {
     await seed([
       ['a', '2026-10-13T12:34:00Z'],
@@ -111,6 +116,8 @@ async function put(o: {
 }
 
 describePg('attributionHealth (Postgres)', () => {
+  freshDb()
+
   const known = new Set(['argo', 'iu/epos-tool-athena'])
 
   test('passes when every repo is known and few tokens are unattributed', async () => {
@@ -182,6 +189,8 @@ describePg('attributionHealth (Postgres)', () => {
 })
 
 describePg('unpricedMaxModels (Postgres)', () => {
+  freshDb()
+
   const NOW = new Date('2026-11-17T12:00:00Z')
   let n = 0
   async function records(
@@ -213,6 +222,8 @@ describePg('unpricedMaxModels (Postgres)', () => {
 })
 
 describePg('passHealth (Postgres)', () => {
+  freshDb()
+
   const PASS_NOW = new Date('2026-12-16T12:00:00Z')
   const put = (source: string, status: 'ok' | 'error', runAt: string, note: string | null = null) =>
     sql`
@@ -280,6 +291,8 @@ test('every registered collector declares its cadence (a number, or null for leg
 })
 
 describePg('captureHealth (Postgres)', () => {
+  freshDb()
+
   const NOW_C = new Date('2026-12-30T12:30:00Z')
   const call = (
     id: string,
