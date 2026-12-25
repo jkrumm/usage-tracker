@@ -227,13 +227,8 @@ async function main(): Promise<number> {
         const summary = await runIngest(sql, {
           full: rest.includes('--full'),
           only: flag(rest, '--source'),
+          progress: (line) => process.stdout.write(`${line}\n`),
         })
-        for (const r of summary.results) {
-          const detail = r.note ? ` (${r.note})` : ''
-          process.stdout.write(
-            `${r.source.padEnd(14)} ${r.status.padEnd(8)} +${r.newRows} new / ${r.processed} seen${detail}\n`,
-          )
-        }
         const failed = summary.results.some((r) => r.status === 'error')
         // Silent sources fail the run too, so jobrun/jobs-grade (and through it
         // the dev-host heartbeat) sees a moved or dead store.

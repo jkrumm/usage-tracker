@@ -14,6 +14,7 @@ import {
 import { hasMirroredLogs, iumacMachineLabel, iumacProjectsDir, syncIumac } from '../remote.ts'
 import type { SyncResult } from '../remote.ts'
 import type {
+  CollectBatch,
   Collector,
   CollectContext,
   CollectResult,
@@ -69,6 +70,18 @@ let syncOverrideForTest: (() => Promise<SyncResult>) | null = null
 
 export function setSyncOverrideForTest(fn: (() => Promise<SyncResult>) | null): void {
   syncOverrideForTest = fn
+}
+
+/**
+ * New transcript bytes after which a batch is handed over, at the end of the file that reaches it: a file is never
+ * split, its lines are chained to each other (buildChain). Bounds the memory of a run and the work a killed one repeats.
+ */
+const BATCH_BYTES = 64 * 1024 * 1024
+let batchBytes = BATCH_BYTES
+
+/** Test-only seam: a batch size small files reach. `null` restores the production one. */
+export function setBatchBytesForTest(bytes: number | null): void {
+  batchBytes = bytes ?? BATCH_BYTES
 }
 
 interface AssistantLine {
@@ -146,9 +159,12 @@ export const claudeCodeCollector: Collector = {
   },
 
   async collect(ctx: CollectContext): Promise<CollectResult> {
-    const offsets: Offsets = ctx.full ? {} : parseOffsets(ctx.cursor)
-    const records: UsageRecord[] = []
-    const events: SessionEvent[] = []
+    const pending: Pending = {
+      offsets: parseOffsets(ctx.full ? (ctx.storedCursor ?? null) : ctx.cursor),
+      records: [],
+      events: [],
+      bytes: 0,
+    }
 
     // Refresh the mirror before reading it. Never lets a sync failure abort
     // local ingest.
@@ -156,10 +172,8 @@ export const claudeCodeCollector: Collector = {
     if (!sync.ok) ctx.log.warn(`claude-code: ${sync.note}`)
 
     const warn = (message: string): void => ctx.log.warn(message)
-    await collectRoot(localProjectsDir(), offsets, records, events, null, {
-      advanceOffsets: true,
-      warn,
-    })
+    const shared = { warn, full: ctx.full, onBatch: ctx.onBatch }
+    await collectRoot(localProjectsDir(), pending, null, { ...shared, advanceOffsets: true })
 
     // If the mirror doesn't exist at all (first run, or sync never succeeded
     // once), there's nothing to walk — skip it rather than treat a missing
@@ -179,10 +193,7 @@ export const claudeCodeCollector: Collector = {
       // corrected billing — the repo's reconcile-by-upsert property doing
       // the work instead of the collector having to be clever.
       const advanceOffsets = sync.logsOk || hasMirroredLogs()
-      await collectRoot(iumacProjectsDir(), offsets, records, events, machine, {
-        advanceOffsets,
-        warn,
-      })
+      await collectRoot(iumacProjectsDir(), pending, machine, { ...shared, advanceOffsets })
     }
 
     // A Claude Code environment (claude-environments.ts): local files, every record stamped with its lane and account.
@@ -191,22 +202,21 @@ export const claudeCodeCollector: Collector = {
         ctx.log.warn(
           `claude-code: lane ${env.lane}: no registry account holds its login, records keep the default account`,
         )
-      await collectRoot(env.projectsDir, offsets, records, events, null, {
+      await collectRoot(env.projectsDir, pending, null, {
+        ...shared,
         advanceOffsets: true,
         environment: env,
-        warn,
       })
     }
 
     // Unconditional — not gated on records.length === 0. ingest.ts's runOne
-    // only turns a note into `skipped` when records is *also* empty (see
-    // ingest.ts:69), so surfacing a broken mirror here doesn't demote a
+    // only turns a note into `skipped` when the whole run had no record, so surfacing a broken mirror here doesn't demote a
     // healthy local-only run to `skipped`; it just rides along as a note on
     // an otherwise `ok` status. Previously the note was swallowed the moment
     // any local record came in, which on this machine (which almost always
     // has local usage) meant a persistently broken mirror was silent forever.
     const note = sync.ok ? undefined : sync.note
-    return { records, events, cursor: JSON.stringify(offsets), note }
+    return { ...takeBatch(pending), note }
   },
 }
 
@@ -228,21 +238,39 @@ export async function readNewBytes(file: string, from: number): Promise<Uint8Arr
   }
 }
 
+/** What was read and not handed over yet, over all roots of a run; `offsets` is the whole map, never only the new part. */
+interface Pending {
+  offsets: Offsets
+  records: UsageRecord[]
+  events: SessionEvent[]
+  /** New bytes read since the last batch. */
+  bytes: number
+}
+
+/** The pending rows as a batch; the collector starts the next one empty. */
+function takeBatch(pending: Pending): CollectBatch {
+  const { records, events, offsets } = pending
+  pending.records = []
+  pending.events = []
+  pending.bytes = 0
+  return { records, events, cursor: JSON.stringify(offsets) }
+}
+
 async function collectRoot(
   root: string,
-  offsets: Offsets,
-  records: UsageRecord[],
-  events: SessionEvent[],
+  pending: Pending,
   machine: string | null,
   opts: {
     advanceOffsets: boolean
+    full: boolean
     warn: (message: string) => void
+    onBatch: CollectContext['onBatch']
     environment?: EnvironmentRoot
   },
 ): Promise<void> {
   const files = await walkJsonlFiles(root)
   for (const file of files) {
-    const from = offsets[file] ?? 0
+    const from = opts.full ? 0 : (pending.offsets[file] ?? 0)
     const chunk = await readNewBytes(file, from)
     if (chunk === null) continue
 
@@ -264,12 +292,14 @@ async function collectRoot(
     }
     for (const line of lines) {
       const rec = parseLine(line, ctx)
-      if (rec) records.push(rec)
-      events.push(...parseEvents(line))
+      if (rec) pending.records.push(rec)
+      pending.events.push(...parseEvents(line))
     }
     // Withheld only by the mirror root's bounded-re-read fallback above — the
     // local root always passes advanceOffsets: true.
-    if (opts.advanceOffsets) offsets[file] = from + lastNl + 1
+    if (opts.advanceOffsets) pending.offsets[file] = from + lastNl + 1
+    pending.bytes += chunk.length
+    if (opts.onBatch && pending.bytes >= batchBytes) await opts.onBatch(takeBatch(pending))
   }
 }
 

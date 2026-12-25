@@ -17,6 +17,13 @@ export interface StateUpdate {
   note?: string | null
 }
 
+/** Move only the watermark, mid-run: last_run_at, status and note keep telling about the last run that ended. */
+export async function saveCursor(sql: SQL, source: string, cursor: string | null): Promise<void> {
+  await sql`
+    INSERT INTO usage.collector_state (source, cursor) VALUES (${source}, ${cursor})
+    ON CONFLICT (source) DO UPDATE SET cursor = EXCLUDED.cursor`
+}
+
 /** Record a run: cursor, last_run_at, status and note. The row count is not stored: `sourceStatus` counts usage.records. */
 export async function saveState(sql: SQL, source: string, u: StateUpdate): Promise<void> {
   await sql`

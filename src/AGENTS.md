@@ -5,7 +5,7 @@ Paths are from the repo root.
 - `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `quota-sample`, `pin`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
   `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`, `prices-seed-history`.
 - `src/ingest.ts` — the pipeline. One `connect()` (`src/pg/connect.ts`), each collector isolated, cursor and run
-  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState` writes cursor, last run, status and note;
+  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState` writes cursor, last run, status and note, `saveCursor` the cursor alone after a batch;
   `sources` counts rows from `usage.records`), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
 - `src/collectors/<name>.ts` — one file per source, emits `UsageRecord`s; registered in `src/collectors/index.ts`.
 - `src/claude-environments.ts` — the Claude Code environments with their own `CLAUDE_CONFIG_DIR` (the Big Step workbench): one
@@ -20,7 +20,7 @@ Paths are from the repo root.
   (`getSessionLane`, `useStoredSessionEnvs`, `pendingSessionEnvs`) and the transcript-entrypoint lane map.
 - `src/pg/events.ts` — `upsertSessionEvents`: compactions, skill loads and tool calls (`usage.session_events`, migration 0013; views
   `session_signals` / `lane_signals` hold the cache hit ratio and the counts), emitted by the claude-code collector in
-  `CollectResult.events`. See the "Session events" gotcha.
+  `CollectBatch.events`. See the "Session events" gotcha.
 - `src/lane.ts` (`laneFor`), `src/repo.ts` — the pure lane and repo mappings the writer calls: `classifyRepo` (path, bare slug, session
   evidence, source owner, caller; renames and folds on every result), `normalizeRepo` (paths), `knownRepos` (directories under
   SourceRoot/IuRoot plus `RETIRED_REPOS`). See the "Repo attribution" gotcha.

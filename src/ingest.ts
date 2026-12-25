@@ -11,14 +11,14 @@ import { markSessionEnvsPersisted, pendingSessionEnvs, useStoredSessionEnvs } fr
 import { upsertSessionEvents } from './pg/events.ts'
 import { repairAttribution, type RepairOptions, type RepairResult } from './pg/repair.ts'
 import { upsertSessionEnv } from './pg/session-env.ts'
-import { loadCursor, loadSessionEnvTable, saveState } from './pg/state.ts'
+import { loadCursor, loadSessionEnvTable, saveCursor, saveState } from './pg/state.ts'
 import { refreshWindowShare } from './pg/window-share.ts'
 import { refreshCube } from './pg/cube.ts'
 import { upsertRecords } from './pg/writer.ts'
 import { unpricedByModel, type UnpricedModel } from './report.ts'
 import { syncIumac } from './remote.ts'
 import type { SyncResult } from './remote.ts'
-import type { Collector } from './types.ts'
+import type { CollectBatch, Collector, SessionEvent } from './types.ts'
 
 /** State-only key in usage.collector_state: the credit pass's last attempt (cursor) and outcome. */
 const CREDIT_SOURCE = 'credit'
@@ -102,6 +102,8 @@ export interface IngestOptions {
   cube?: boolean
   /** PUT the `claude-usage` pin to Iris (src/pin.ts): `true`, or its options (tests). Default: same condition as `accounts`. */
   pin?: boolean | PinOptions
+  /** Receives a line when a collector or pass starts and one when it ends, so a killed run names where it stood. */
+  progress?: (line: string) => void
 }
 
 /**
@@ -110,10 +112,9 @@ export interface IngestOptions {
  * source never aborts the others. Cursors and run bookkeeping live in
  * usage.collector_state.
  *
- * Known limitation: a collector's cursor is saved after its whole batch is written, not per batch. A run killed at
- * jobrun's 600 s deadline mid-collector therefore restarts that collector's scan from the old cursor on the next tick
- * (the upsert is idempotent, so nothing is lost or doubled, the scan is only repeated). A per-batch cursor is a later
- * improvement.
+ * A collector may hand over its work in batches (claude-code does), each stored with its cursor. A run killed at jobrun's
+ * 600 s deadline then resumes behind the last stored batch. A collector without batches restarts its scan from the old
+ * cursor (the upsert is idempotent, so nothing is lost or doubled, the scan is only repeated).
  */
 export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<IngestSummary> {
   const registry = opts.collectors ?? allCollectors
@@ -129,10 +130,15 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
   // lookup, which lands after claude-code has synced the iumac mirror.
   useStoredSessionEnvs(await loadSessionEnvTable(sql))
 
+  const progress = opts.progress ?? (() => {})
+  const passSpan: PassSpan = (name, fn) => runPass(name, progress, fn)
   const iumacSync = once(opts.syncIumac ?? (() => syncIumac(log)))
   const results: SourceResult[] = []
   for (const c of targets) {
-    results.push(await runOne(sql, c, opts, iumacSync))
+    progress(progressLine(c.source, 'start'))
+    const result = await runOne(sql, c, opts, iumacSync)
+    progress(formatSourceLine(result))
+    results.push(result)
   }
 
   let quota = 0
@@ -312,6 +318,12 @@ export async function backfillEvents(
   c: Collector,
   opts: { syncIumac?: () => Promise<SyncResult> } = {},
 ): Promise<EventBackfill> {
+  const kinds = new Map<string, string>()
+  let written = 0
+  const store = async (events: SessionEvent[]): Promise<void> => {
+    for (const e of events) kinds.set(e.eventId, e.kind)
+    written += await upsertSessionEvents(sql, c.source, events)
+  }
   const result = await c.collect({
     cursor: null,
     full: true,
@@ -319,13 +331,11 @@ export async function backfillEvents(
     syncIumac:
       opts.syncIumac ??
       (async () => ({ ok: true, logsOk: true, codexOk: true, usageJsonlOk: true })),
+    onBatch: (batch) => store(batch.events ?? []),
   })
-  const events = result.events ?? []
-  const kinds = new Map<string, string>()
-  for (const e of events) kinds.set(e.eventId, e.kind)
+  await store(result.events ?? [])
   const byKind: Record<string, number> = {}
   for (const kind of kinds.values()) byKind[kind] = (byKind[kind] ?? 0) + 1
-  const written = await upsertSessionEvents(sql, c.source, events)
   return { seen: kinds.size, written, byKind }
 }
 
@@ -398,13 +408,41 @@ async function persistSessionEnv(sql: SQL): Promise<void> {
   markSessionEnvsPersisted(changes)
 }
 
-/** One pass of a run as a `usage.pass` span; a throw inside reaches the span first, then the caller's catch. */
-function passSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T> {
-  return withSpan(
-    'usage.pass',
-    { attributes: { 'usage.pass.name': name }, recordException: false },
-    fn,
+const progressLine = (name: string, state: string): string => `${name.padEnd(14)} ${state}`
+
+/** A collector's result line for the ingest output. */
+export function formatSourceLine(r: SourceResult): string {
+  const detail = r.note ? ` (${r.note})` : ''
+  return progressLine(
+    r.source,
+    `${r.status.padEnd(8)} +${r.newRows} new / ${r.processed} seen${detail}`,
   )
+}
+
+type PassSpan = <T>(name: string, fn: (span: Span) => Promise<T>) => Promise<T>
+
+/**
+ * One pass of a run as a `usage.pass` span, between its start and its end line; a throw inside reaches the span first,
+ * then the caller's catch.
+ */
+async function runPass<T>(
+  name: string,
+  progress: (line: string) => void,
+  fn: (span: Span) => Promise<T>,
+): Promise<T> {
+  progress(progressLine(name, 'start'))
+  try {
+    const result = await withSpan(
+      'usage.pass',
+      { attributes: { 'usage.pass.name': name }, recordException: false },
+      fn,
+    )
+    progress(progressLine(name, 'done'))
+    return result
+  } catch (err) {
+    progress(progressLine(name, 'error'))
+    throw err
+  }
 }
 
 async function runOne(
@@ -417,6 +455,20 @@ async function runOne(
     return { source: c.source, status: 'skipped', processed: 0, newRows: 0, note: 'not present' }
   }
 
+  let processed = 0
+  let newRows = 0
+  // The session lines first (the writer's lookups read them), the records before the events, the cursor (the caller's)
+  // last: a failure in between repeats idempotent work and never skips any.
+  const store = async (batch: CollectBatch): Promise<void> => {
+    await persistSessionEnv(sql)
+    const written = await upsertRecords(sql, c.source, batch.records, {
+      defaultWorkspace: c.workspace ?? null,
+    })
+    processed += written.processed
+    newRows += written.newRows
+    await upsertSessionEvents(sql, c.source, batch.events ?? [])
+  }
+
   try {
     // The span is inside the try: a throw reaches withSpan first (error.type, error status), then the catch stores it.
     return await withSpan(
@@ -424,20 +476,21 @@ async function runOne(
       { attributes: { 'usage.source': c.source }, recordException: false },
       async (span) => {
         try {
+          const storedCursor = await loadCursor(sql, c.source)
           const result = await c.collect({
-            cursor: opts.full ? null : await loadCursor(sql, c.source),
+            cursor: opts.full ? null : storedCursor,
+            storedCursor,
             full: opts.full ?? false,
             log,
             syncIumac,
+            onBatch: async (batch) => {
+              await store(batch)
+              await saveCursor(sql, c.source, batch.cursor)
+            },
           })
-          await persistSessionEnv(sql)
-          const { processed, newRows } = await upsertRecords(sql, c.source, result.records, {
-            defaultWorkspace: c.workspace ?? null,
-          })
-          // After the records: an events failure is recorded like any other and the cursor stays, the records are idempotent.
-          await upsertSessionEvents(sql, c.source, result.events ?? [])
+          await store(result)
 
-          const status = result.note && result.records.length === 0 ? 'skipped' : 'ok'
+          const status = result.note && processed === 0 ? 'skipped' : 'ok'
           await saveState(sql, c.source, { cursor: result.cursor, status, note: result.note })
           span.setAttribute('usage.records.new', newRows)
           span.setAttribute('usage.records.seen', processed)
@@ -452,8 +505,8 @@ async function runOne(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     log.error(`${c.source}: ${msg}`)
-    // The stored cursor stays: the next run retries from the same watermark. When Postgres itself is the failure the
-    // bookkeeping write fails too; that must not escape and abort the collectors after this one.
+    // The stored cursor stays (behind the last stored batch): the next run retries from there. When Postgres itself is
+    // the failure the bookkeeping write fails too; that must not escape and abort the collectors after this one.
     try {
       await saveState(sql, c.source, { status: 'error', note: msg })
     } catch (stateErr) {
@@ -461,6 +514,6 @@ async function runOne(
         `${c.source}: could not record the error: ${stateErr instanceof Error ? stateErr.message : String(stateErr)}`,
       )
     }
-    return { source: c.source, status: 'error', processed: 0, newRows: 0, note: msg }
+    return { source: c.source, status: 'error', processed, newRows, note: msg }
   }
 }

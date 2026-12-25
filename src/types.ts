@@ -95,6 +95,17 @@ export interface CollectContext {
   cursor: string | null
   /** When true, ignore the cursor and re-scan everything. */
   full: boolean
+  /**
+   * The stored watermark, handed over under `full` too, where `cursor` is null: a collector that saves its cursor in
+   * batches builds on it, so a killed full run leaves every watermark it did not reach. Absent when nothing is saved.
+   */
+  storedCursor?: string | null
+  /**
+   * Stores a batch (records, events, then its cursor) before it resolves. A collector with a large backlog calls it
+   * after a bounded amount of work, drops what it handed over and returns only the rest. Absent for direct callers,
+   * which get everything in the result.
+   */
+  onBatch?: (batch: CollectBatch) => Promise<void>
   log: Logger
   /**
    * Shared iumac mirror sync for this ingest pass: runs at most once, on first
@@ -125,12 +136,17 @@ export interface SessionEvent {
   detail?: Record<string, unknown>
 }
 
-export interface CollectResult {
+/** What a collector hands over at once: the cursor covers these records and events and everything handed over before. */
+export interface CollectBatch {
   records: UsageRecord[]
   /** Session events (compactions, skill loads, tool calls); sources without any leave it out. */
   events?: SessionEvent[]
   /** New watermark to persist for the next run. Echo the old one if unused. */
   cursor: string | null
+}
+
+/** The last batch of a run (the whole run for a collector that hands over none before). */
+export interface CollectResult extends CollectBatch {
   /** Human-readable note surfaced in the ingest summary (e.g. skip reason). */
   note?: string
 }

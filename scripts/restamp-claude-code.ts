@@ -54,11 +54,11 @@ try {
   const [before] = await sql.unsafe(FINGERPRINT)
   console.log(`before: ${before.n} records, cost ${before.total}`)
 
-  const summary = await runIngest(sql, { full: true, only: 'claude-code' })
-  for (const r of summary.results)
-    console.log(
-      `${r.source}: ${r.status} +${r.newRows} new / ${r.processed} seen${r.note ? ` (${r.note})` : ''}`,
-    )
+  const summary = await runIngest(sql, {
+    full: true,
+    only: 'claude-code',
+    progress: (line) => console.log(line),
+  })
   // A skipped or failed collector is an incomplete restamp. A note (the MacBook asleep: its mirror on disk is still scanned) is a warning.
   if (summary.results.some((r) => r.status !== 'ok')) {
     console.error(

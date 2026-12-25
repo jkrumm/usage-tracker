@@ -3,7 +3,7 @@
 - **Collector failures never abort a run.** A throwing collector is recorded as `error` in `usage.collector_state`
   (cursor kept, so the next run retries from the same watermark) and the rest continue, even when Postgres is the
   failure and the error row cannot be written either (logged, the loop goes on, the summary line still prints); a collector with only a note and
-  no records is `skipped`. `--full` hands the collector a null cursor; `--source` limits the run (and skips the
+  no records in the whole run is `skipped`. `--full` hands the collector a null cursor; `--source` limits the run (and skips the
   quota / picks / portal / credit passes, as does an injected collector set). A Postgres failure inside a pass is logged, not fatal
   to the other passes.
 - **The upsert is idempotent on `(source, source_id)`** and fires only when a content column differs, so `ingested_at`
@@ -64,9 +64,12 @@
 - **The SQLite file `~/.local/share/usage-tracker/usage.db` is an archive**, the source of the one-off backfill. Nothing in
   the pipeline opens it; never delete or modify it. Collectors still read their sources' own stores (Hermes, Feuer,
   OpenCode, the Athena archive) with `bun:sqlite` / `sqlite3`, read-only.
-- **The cursor is saved after a collector's whole batch**, not per batch. A run killed at jobrun's 600 s deadline restarts
-  that collector's scan from the old cursor on the next tick (idempotent upserts, only repeated work). Known limitation; a
-  per-batch cursor is a later improvement.
+- **claude-code is stored in batches.** After 64 MiB of new transcript bytes, at the end of a file, it hands over what it
+  read (`CollectContext.onBatch`): session lines, records, events, then the cursor, always the whole offsets map (under `--full` too, so a
+  killed full run keeps the offsets it did not reach). A run killed at jobrun's 600 s deadline resumes behind the last stored batch;
+  `last_run_at`, status and note move only when a run ends. The other collectors save their cursor once, at the end: a killed
+  run repeats their scan (idempotent upserts). `ingest` prints a `start` line per collector and pass and a result line at its end:
+  the last `start` without one names where a killed run stood.
 - Claude Code resumes by byte offset per file (the cursor is a JSON map in `collector_state`) and only advances past
   complete lines; re-scanning is a `--full` backfill. The offset is **bytes** (the chunk is read as bytes and split on `0x0A`;
   before 2026-10-30 it was a character index, which undershot on multibyte text and re-read part of every such file on every
