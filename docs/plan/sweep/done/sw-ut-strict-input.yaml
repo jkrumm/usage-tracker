@@ -8,6 +8,8 @@ paths:
   - "src/credit/admin-api.ts"
   - "tools/iu-portal/api.ts"
   - "src/pace.ts"
+issue: 10734
+outcome: done
 facts:
   why: |-
     reprice --dryrun writes, because an unknown flag is ignored; repair and pin do the same. A refused Admin key or a broken key registry stores the credit pass as ok, so make verify stays green. The published 31-day series always starts with a zero: 30 days are fetched. A portal that drops while its answer is read counts as a parse error, not as unreachable. The credit pace adds up eight calendar days and divides by seven.
