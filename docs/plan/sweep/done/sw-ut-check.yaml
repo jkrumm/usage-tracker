@@ -6,6 +6,8 @@ paths:
   - "src/ingest.test.ts"
   - "src/collectors/account-picks.test.ts"
   - "src/health.test.ts"
+issue: 10733
+outcome: done
 facts:
   why: |-
     make check was red 16 times in 14 days, with whole database suites failing at once on a clean commit. bun's default limit is 5 s a test, and 41 files create and migrate a database inside their first test. That the limit is the cause is inferred: the records hold no messages. src/ingest.test.ts also reads the real transcripts of the host, because HOME is not replaced (33 files, 282 MB).
