@@ -107,6 +107,10 @@ export interface CollectContext {
    */
   onBatch?: (batch: CollectBatch) => Promise<void>
   log: Logger
+  /** True when the run was limited to this source (`ingest --source`): a collector's own poll interval does not apply. */
+  requested?: boolean
+  /** The outcome the previous run stored for this collector, or null. */
+  lastStatus?: 'ok' | 'skipped' | 'error' | null
   /**
    * Shared iumac mirror sync for this ingest pass: runs at most once, on first
    * use. Absent for direct callers, which sync on their own.
@@ -149,6 +153,8 @@ export interface CollectBatch {
 export interface CollectResult extends CollectBatch {
   /** Human-readable note surfaced in the ingest summary (e.g. skip reason). */
   note?: string
+  /** The source was not polled, its interval has not passed: the run stores `ok`, only its span says `skipped`. */
+  throttled?: boolean
 }
 
 export interface Collector {

@@ -11,7 +11,7 @@ import { markSessionEnvsPersisted, pendingSessionEnvs, useStoredSessionEnvs } fr
 import { upsertSessionEvents } from './pg/events.ts'
 import { repairAttribution, type RepairOptions, type RepairResult } from './pg/repair.ts'
 import { upsertSessionEnv } from './pg/session-env.ts'
-import { loadCursor, loadSessionEnvTable, saveCursor, saveState } from './pg/state.ts'
+import { loadCursor, loadSessionEnvTable, loadState, saveCursor, saveState } from './pg/state.ts'
 import { refreshWindowShare } from './pg/window-share.ts'
 import { refreshCube } from './pg/cube.ts'
 import { upsertRecords } from './pg/writer.ts'
@@ -26,8 +26,9 @@ const CREDIT_EVERY_MS = 3_600_000
 /** State-only key in usage.collector_state: the attribution repair pass's last attempt (cursor) and outcome. */
 const REPAIR_SOURCE = 'repair'
 const REPAIR_EVERY_MS = 3_600_000
-/** State-only key in usage.collector_state: the last refresh of the stored window share and its outcome. */
+/** State-only key in usage.collector_state: the last good refresh of the stored window share (cursor) and the last outcome. */
 const WINDOW_SHARE_SOURCE = 'window-share'
+const WINDOW_SHARE_EVERY_MS = 3_600_000
 /** State-only key: the last refresh of the hourly cube (src/pg/cube.ts). */
 const CUBE_SOURCE = 'cube'
 /** State-only key in usage.collector_state: the account-picks byte offset (cursor) and the last outcome of that pass. */
@@ -237,13 +238,30 @@ export async function runIngest(sql: SQL, opts: IngestOptions = {}): Promise<Ing
     }
   }
 
-  // Last of the writers: the stored window share reads the records, quota samples and corrections of this run. Every run
-  // (about 1 s); a failure is logged and recorded, not fatal, and the previous contents stay readable.
+  // Last of the writers: the stored window share reads the records, quota samples and corrections of this run. It is rebuilt
+  // from all history, so at most hourly (`--full` rebuilds it); a skipped run still writes its row (Argo reads its age).
+  // A failure is logged and recorded, not fatal: the previous contents stay readable and the next run retries.
   if (opts.windowShare ?? (!opts.only && !opts.collectors)) {
     try {
       await passSpan('window-share', async (span) => {
+        const last = await loadState(sql, WINDOW_SHARE_SOURCE)
+        const fresh =
+          !opts.full &&
+          last?.status === 'ok' &&
+          last.cursor !== null &&
+          Date.now() - Date.parse(last.cursor) < WINDOW_SHARE_EVERY_MS
+        if (fresh) {
+          await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'ok', note: last.note })
+          span.setAttribute('usage.status', 'skipped')
+          return
+        }
+        const startedAt = new Date().toISOString()
         const { rows } = await refreshWindowShare(sql)
-        await saveState(sql, WINDOW_SHARE_SOURCE, { status: 'ok', note: `rows=${rows}` })
+        await saveState(sql, WINDOW_SHARE_SOURCE, {
+          cursor: startedAt,
+          status: 'ok',
+          note: `rows=${rows}`,
+        })
         span.setAttribute('usage.status', 'ok')
       })
     } catch (err) {
@@ -476,10 +494,13 @@ async function runOne(
       { attributes: { 'usage.source': c.source }, recordException: false },
       async (span) => {
         try {
-          const storedCursor = await loadCursor(sql, c.source)
+          const stored = await loadState(sql, c.source)
+          const storedCursor = stored?.cursor ?? null
           const result = await c.collect({
             cursor: opts.full ? null : storedCursor,
             storedCursor,
+            requested: opts.only === c.source,
+            lastStatus: stored?.status ?? null,
             full: opts.full ?? false,
             log,
             syncIumac,
@@ -494,7 +515,7 @@ async function runOne(
           await saveState(sql, c.source, { cursor: result.cursor, status, note: result.note })
           span.setAttribute('usage.records.new', newRows)
           span.setAttribute('usage.records.seen', processed)
-          span.setAttribute('usage.status', status)
+          span.setAttribute('usage.status', result.throttled ? 'skipped' : status)
           return { source: c.source, status, processed, newRows, note: result.note } as const
         } catch (err) {
           span.setAttribute('usage.status', 'error')

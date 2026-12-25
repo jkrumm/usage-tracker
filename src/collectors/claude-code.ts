@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { claudeEnvironmentRoots, type EnvironmentRoot } from '../claude-environments.ts'
 import {
   entrypointLane,
@@ -269,6 +269,12 @@ async function collectRoot(
   },
 ): Promise<void> {
   const files = await walkJsonlFiles(root)
+  // The walk listed the whole root, so an offset under it without a file is a deleted transcript. Roots that are not
+  // walked keep theirs.
+  const found = new Set(files)
+  for (const path of Object.keys(pending.offsets)) {
+    if (path.startsWith(root + sep) && !found.has(path)) delete pending.offsets[path]
+  }
   for (const file of files) {
     const from = opts.full ? 0 : (pending.offsets[file] ?? 0)
     const chunk = await readNewBytes(file, from)

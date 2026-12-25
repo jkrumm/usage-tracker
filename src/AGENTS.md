@@ -5,7 +5,7 @@ Paths are from the repo root.
 - `src/cli.ts` — CLI entrypoint: `ingest`, `stats`, `quota`, `quota-sample`, `pin`, `iu-portal`, `budget`, `reprice`, `sources`, `health`,
   `billing-audit`, `window`, `credit`, `report weekly`, `repair`, `pg-migrate`, `prices-sync`, `prices-seed-history`.
 - `src/ingest.ts` — the pipeline. One `connect()` (`src/pg/connect.ts`), each collector isolated, cursor and run
-  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `saveState` writes cursor, last run, status and note, `saveCursor` the cursor alone after a batch;
+  bookkeeping in `usage.collector_state` (`src/pg/state.ts`: `loadCursor`, `loadState`, `saveState` writes cursor, last run, status and note, `saveCursor` the cursor alone after a batch;
   `sources` counts rows from `usage.records`), records through `upsertRecords`. Also drives the quota / picks / portal / credit passes.
 - `src/collectors/<name>.ts` — one file per source, emits `UsageRecord`s; registered in `src/collectors/index.ts`.
 - `src/claude-environments.ts` — the Claude Code environments with their own `CLAUDE_CONFIG_DIR` (the Big Step workbench): one
@@ -32,7 +32,7 @@ Paths are from the repo root.
 - `src/window.ts` — `window`: the share of the Max 5 h / 7 d windows by session, lane, role, subagent type, issue, repo or
   account / model family over the `usage.window_attribution` / `session_window_share` views (migration 0011; rule and limits in
   `docs/usage-schema.md` §Window share; `session_window_share` is a materialized view since 0023, refreshed by `ingest` via
-  `src/pg/window-share.ts`), `make window BY=lane`; the residual (window moved, no priced record) is printed. `src/window-fit.ts`:
+  `src/pg/window-share.ts`, at most hourly), `make window BY=lane`; the residual (window moved, no priced record) is printed. `src/window-fit.ts`:
   `window --fit` (`make window-fit`), the measured weight per model family; also the weekly report's weights table.
 - `src/weekly.ts` — `report weekly [--week <iso>] [--format md|json] [--out <dir>]`: "where the window went" for one ISO week
   (verdict, window share by lane / role / subagent type, skill loads, cache ratio and compactions by lane, top sessions,
@@ -41,7 +41,7 @@ Paths are from the repo root.
   07:00 and writes `~/.local/share/usage-tracker/reports/<iso-week>.{md,json}`; Hermes (`usage-weekly-report.py`, 07:30) delivers
   the file. `src/changes.ts` + `docs/finding-changes.json` record which change answers which finding id. See the "Weekly report" gotcha.
 - `src/collectors/email-gateway.ts` — email-gateway's model calls, read from its `llm.*` OTel spans in the VPS ClickStack over
-  `ssh vps` (`docs/collectors.md`).
+  `ssh vps`, at most hourly (`docs/collectors.md`).
 - `src/iu-keys.ts` — the registry of IU API keys (`personal`, `athena-team`; ids, op:// refs, cap) and `resolveIuKey`,
   the one place that decides which key an IU row was billed to. See the "IU keys" gotcha.
 - `src/collectors/iu-portal.ts`, `tools/iu-portal/` — IU's own cost report (the cap) from the portal API (`/api/checkCosts`) into

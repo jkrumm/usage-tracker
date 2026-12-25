@@ -92,7 +92,7 @@ describe('email-gateway collector', () => {
     })
     const first = await c.collect({ cursor: null, full: false, log })
     expect(seen[0]).toBe(HISTORY_FLOOR_MS)
-    expect(JSON.parse(first.cursor!)).toEqual({ newest: '2026-10-28T09:45:23.509Z' })
+    expect(JSON.parse(first.cursor!)).toMatchObject({ newest: '2026-10-28T09:45:23.509Z' })
     await c.collect({ cursor: first.cursor, full: false, log })
     expect(seen[1]).toBe(Date.parse('2026-10-27T09:45:23.509Z'))
     await c.collect({ cursor: first.cursor, full: true, log })
@@ -108,8 +108,10 @@ describe('email-gateway collector', () => {
     })
     expect(out.records).toEqual([])
     expect(out.note).toBeUndefined()
-    expect(JSON.parse(out.cursor!)).toEqual({ newest: '2026-10-28T09:45:23.509Z' })
-    expect(JSON.parse((await empty.collect({ cursor: null, full: false, log })).cursor!)).toEqual({
+    expect(JSON.parse(out.cursor!)).toMatchObject({ newest: '2026-10-28T09:45:23.509Z' })
+    expect(
+      JSON.parse((await empty.collect({ cursor: null, full: false, log })).cursor!),
+    ).toMatchObject({
       newest: null,
     })
 
@@ -142,7 +144,40 @@ describe('email-gateway collector', () => {
       span({ SpanId: 'ok' }),
     ]).collect({ cursor: null, full: false, log })
     expect(out.records.map((r) => r.sourceId)).toEqual(['de9300a17e88c253f79c547647491051:ok'])
-    expect(JSON.parse(out.cursor!)).toEqual({ newest: '2026-10-28T09:45:17.039Z' })
+    expect(JSON.parse(out.cursor!)).toMatchObject({ newest: '2026-10-28T09:45:17.039Z' })
+  })
+
+  test('at most hourly: a fresh good read is not repeated, unless the run or the VPS asks for it', async () => {
+    let calls = 0
+    const c = emailGatewayCollector(async () => {
+      calls++
+      return []
+    })
+    const polled = (agoMs: number, over: Record<string, string> = {}) =>
+      JSON.stringify({
+        newest: null,
+        polledAt: new Date(Date.now() - agoMs).toISOString(),
+        ...over,
+      })
+    const fresh = polled(60_000)
+    const base = { cursor: fresh, full: false, log, lastStatus: 'ok' as const }
+
+    expect(await c.collect(base)).toEqual({ records: [], cursor: fresh, throttled: true })
+    expect(calls).toBe(0)
+
+    for (const ctx of [
+      { ...base, cursor: polled(3_600_000) },
+      { ...base, cursor: null, full: true },
+      { ...base, requested: true },
+      { ...base, lastStatus: 'error' as const },
+      { ...base, cursor: polled(60_000, { downSince: new Date().toISOString() }) },
+    ]) {
+      const before = calls
+      const out = await c.collect(ctx)
+      expect(calls).toBe(before + 1)
+      expect(out.throttled).toBeUndefined()
+      expect(Date.now() - Date.parse(JSON.parse(out.cursor!).polledAt)).toBeLessThan(60_000)
+    }
   })
 
   test('an unreachable VPS surfaces as a rejected collect (the ingest loop records it as a collector error)', async () => {
@@ -194,7 +229,9 @@ describe('email-gateway collector', () => {
         full: false,
         log,
       })
-      expect(JSON.parse(out.cursor!)).toEqual({ newest: '2026-10-28T09:45:17.039Z' })
+      const parsed = JSON.parse(out.cursor!)
+      expect(parsed.newest).toBe('2026-10-28T09:45:17.039Z')
+      expect(parsed.downSince).toBeUndefined()
     })
 
     test('ssh connect failures are unreachable, auth and resolution failures stay plain errors', async () => {

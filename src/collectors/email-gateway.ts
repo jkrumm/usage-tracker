@@ -11,12 +11,13 @@ import type { Collector, CollectContext, CollectResult, UsageRecord } from '../t
 // lane and cost are derived in the writer (jev's pplx-decider-v1-27b prices from its
 // override). Spans carry no prompt or output text, and none is requested.
 //
-// Volume is a handful of spans a month. The cursor is the newest span time seen; each run re-reads one day
-// behind it (idempotent upserts on `<TraceId>:<SpanId>`).
+// Volume is a handful of spans a month, so the VPS is asked at most hourly. The cursor holds the newest span time seen
+// and the time of the last good read; each read starts one day behind the newest (idempotent upserts on `<TraceId>:<SpanId>`).
 
 const SSH_ARGS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
 const REMOTE_CMD = 'docker exec -i clickstack clickhouse-client --format=JSONEachRow'
 const OVERLAP_MS = 86_400_000
+const POLL_EVERY_MS = 3_600_000
 // Argo's backfilled history (`usage.records`, source `email-gateway`, ids are Argo's own) ends with the gateway's calls of
 // 2026-10-24 09:45; the same calls are also spans. Reading spans from before this point would count them twice, so it is
 // the floor of every read, `--full` included. Nothing was called between that day and the removal of Argo reporting.
@@ -132,6 +133,8 @@ interface Cursor {
   newest: string | null
   /** Set while the VPS is unreachable: when the first failed poll happened. Cleared by the next successful read. */
   downSince?: string
+  /** When the last good read started. A failed or unreachable poll keeps it. */
+  polledAt?: string
 }
 
 function parseCursor(raw: string | null): Cursor {
@@ -157,11 +160,16 @@ export function emailGatewayCollector(query: EmailGatewayQuery = sshQuery): Coll
     available: () => true,
 
     async collect(ctx: CollectContext): Promise<CollectResult> {
-      const { newest, downSince } = ctx.full
-        ? { newest: null, downSince: undefined }
+      const { newest, downSince, polledAt }: Cursor = ctx.full
+        ? { newest: null }
         : parseCursor(ctx.cursor)
-      const sinceMs = Math.max(HISTORY_FLOOR_MS, newest ? Date.parse(newest) - OVERLAP_MS : 0)
       const now = Date.now()
+      // Never while the VPS is down or the last run did not end `ok`: a skip would store `ok` over it.
+      const fresh = polledAt !== undefined && now - Date.parse(polledAt) < POLL_EVERY_MS
+      if (fresh && !downSince && !ctx.requested && ctx.lastStatus === 'ok') {
+        return { records: [], cursor: ctx.cursor, throttled: true }
+      }
+      const sinceMs = Math.max(HISTORY_FLOOR_MS, newest ? Date.parse(newest) - OVERLAP_MS : 0)
       let fetched: SpanRow[]
       try {
         fetched = await query(sinceMs)
@@ -177,7 +185,7 @@ export function emailGatewayCollector(query: EmailGatewayQuery = sshQuery): Coll
         )
         return {
           records: [],
-          cursor: JSON.stringify({ newest, downSince: since } satisfies Cursor),
+          cursor: JSON.stringify({ newest, downSince: since, polledAt } satisfies Cursor),
           note: `vps unreachable since ${since}`,
         }
       }
@@ -203,6 +211,7 @@ export function emailGatewayCollector(query: EmailGatewayQuery = sshQuery): Coll
         records,
         cursor: JSON.stringify({
           newest: Number.isFinite(newestMs) ? new Date(newestMs).toISOString() : null,
+          polledAt: new Date(now).toISOString(),
         } satisfies Cursor),
       }
     },

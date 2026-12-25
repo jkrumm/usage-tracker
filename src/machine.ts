@@ -25,7 +25,7 @@ function derive(): string {
   return hostname()
 }
 
-function macModel(): string | null {
+export function macModel(): string | null {
   try {
     const proc = Bun.spawnSync(['system_profiler', 'SPHardwareDataType'])
     if (proc.exitCode !== 0) return null

@@ -9,6 +9,7 @@ import { claudeEnvironmentRoots } from './claude-environments.ts'
 import { astraCollector } from './collectors/astra.ts'
 import { claudeCodeCollector } from './collectors/claude-code.ts'
 import { codexCollector } from './collectors/codex.ts'
+import { emailGatewayCollector } from './collectors/email-gateway.ts'
 import { loadPlatformAccounts } from './credit/index.ts'
 import { passHealth } from './report.ts'
 import { backfillEvents, formatRunSummary, formatUnpricedLine, runIngest } from './ingest.ts'
@@ -148,6 +149,97 @@ describePg('runIngest (Postgres)', () => {
 
     await sql`UPDATE usage.collector_state SET cursor = ${new Date(Date.now() - 3_700_000).toISOString()} WHERE source = 'repair'`
     expect((await run({ repair })).repair).toMatchObject({ repo: 0 })
+  })
+
+  test('the window share is rebuilt at most hourly: a skip stores ok, --full rebuilds, a failure retries', async () => {
+    const run = (extra = {}) =>
+      runIngest(sql, {
+        collectors: [fake('gateway', [rec('r1')], null)],
+        windowShare: true,
+        ...extra,
+      })
+    const row = async () =>
+      (
+        await sql`SELECT cursor, last_status, last_note, last_run_at::text AS at
+                  FROM usage.collector_state WHERE source = 'window-share'`
+      )[0]
+
+    await run()
+    const first = await row()
+    expect(first.last_status).toBe('ok')
+
+    const telemetry = recordingTelemetry()
+    try {
+      await run()
+      const pass = telemetry.spans.find((s) => s.attributes['usage.pass.name'] === 'window-share')
+      expect(pass?.attributes['usage.status']).toBe('skipped')
+    } finally {
+      telemetry.stop()
+    }
+    const skipped = await row()
+    expect(skipped).toMatchObject({
+      cursor: first.cursor,
+      last_status: 'ok',
+      last_note: first.last_note,
+    })
+    expect(skipped.at).not.toBe(first.at)
+
+    await run({ full: true })
+    const rebuilt = await row()
+    expect(rebuilt.cursor).not.toBe(first.cursor)
+
+    // A failed rebuild keeps the fresh cursor; the error status alone makes the next run try again.
+    await sql`ALTER MATERIALIZED VIEW usage.session_window_share RENAME TO session_window_share_away`
+    await run({ full: true })
+    expect(await row()).toMatchObject({ cursor: rebuilt.cursor, last_status: 'error' })
+    await sql`ALTER MATERIALIZED VIEW usage.session_window_share_away RENAME TO session_window_share`
+    await run()
+    const retried = await row()
+    expect(retried.last_status).toBe('ok')
+    expect(retried.cursor).not.toBe(rebuilt.cursor)
+  })
+
+  test('a throttled email-gateway poll stores ok and moves last_run_at; a failure, --full and --source read', async () => {
+    let calls = 0
+    let failing = false
+    const email = emailGatewayCollector(async () => {
+      calls++
+      if (failing) throw new Error('query failed')
+      return []
+    })
+    const run = (extra = {}) => runIngest(sql, { collectors: [email], ...extra })
+    const row = async () =>
+      (
+        await sql`SELECT cursor, last_status, last_run_at::text AS at
+                  FROM usage.collector_state WHERE source = 'email-gateway'`
+      )[0]
+
+    await run()
+    const first = await row()
+    const telemetry = recordingTelemetry()
+    try {
+      await run()
+      const span = telemetry.spans.find((s) => s.name === 'usage.collector')
+      expect(span?.attributes['usage.status']).toBe('skipped')
+    } finally {
+      telemetry.stop()
+    }
+    expect(calls).toBe(1)
+    const skipped = await row()
+    expect(skipped).toMatchObject({ cursor: first.cursor, last_status: 'ok' })
+    expect(skipped.at).not.toBe(first.at)
+
+    await run({ full: true })
+    await run({ only: 'email-gateway' })
+    expect(calls).toBe(3)
+
+    failing = true
+    await run({ only: 'email-gateway' })
+    expect((await row()).last_status).toBe('error')
+    failing = false
+    await run()
+    expect(calls).toBe(5)
+    expect((await row()).last_status).toBe('ok')
   })
 
   test('a throwing repair pass is stored as error without touching the cursor, ingest still returns, and passHealth reports it', async () => {

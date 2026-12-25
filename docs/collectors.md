@@ -302,8 +302,11 @@ Billing, key, lane and cost are the writer's: the source falls through `classify
 `lane_detail.raw = 'llm:<lane>'`. `pplx-decider-v1-27b` has no catalog key and is priced by the
 migration 0027 override (`cost_source='override'`); a model no price covers is NULL / `cost_source='none'`.
 
-The cursor is the newest span time seen, JSON `{"newest": ISO}`; each run re-reads one day behind it (upserts are idempotent
-on `source_id`). Every read starts no earlier than `HISTORY_FLOOR_MS` (2026-10-24 10:00Z, `--full` included): Argo's backfilled
+The cursor is JSON `{"newest": ISO, "polledAt": ISO}` (newest span time seen, start of the last good read) plus
+`downSince` while the VPS is unreachable; each read starts one day behind `newest` (upserts are idempotent on `source_id`).
+The VPS is asked at most hourly: a run within an hour of `polledAt` stores `ok` with the cursor unchanged and only its
+span says `skipped`. It reads anyway after a run that did not end `ok`, while `downSince` is set, and on `--full` or
+`--source email-gateway`. Every read starts no earlier than `HISTORY_FLOOR_MS` (2026-10-24 10:00Z, `--full` included): Argo's backfilled
 rows (105, ids are Argo's own) end with the calls of 2026-10-24 09:45, which are also spans, and reading them again would
 count those calls twice (it did for two rows, deleted 2026-10-30). A span dated in the future is dropped and cannot move the cursor. A failed read other than the skipped-poll cases above (a query error, auth, host key, name resolution) throws, so the run
 records an `error` for this collector and carries on; an empty result is zero records with no note. `staleAfterHours` is `null`: the gateway makes a
@@ -491,7 +494,8 @@ One shared database holds the usage of several machines, so every row is tagged
 at ingest time with the host that produced it (`machine` is an attribute, not part of the key). For almost every collector the label is derived once per *batch* (run) from
 `currentMachine()`: `USAGE_MACHINE` if set, else the macOS hardware model +
 chip via `system_profiler` (e.g. `Mac mini (M2 Pro)`), falling back to the
-hostname.
+hostname. The quota agent runs every minute, so `install-quota-agent.sh` reads the label once and pins it as
+`USAGE_MACHINE` in its plist (re-run `make deploy` after a hardware change).
 
 `claude-code` is the one exception: since it spans two hosts in a single run
 (this machine + the iumac mirror, see "MacBook (iumac) mirror" above), the

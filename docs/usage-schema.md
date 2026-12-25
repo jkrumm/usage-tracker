@@ -342,7 +342,7 @@ Built in `0011_window_share.sql`, rebuilt per window in `0012_window_share_per_w
 - `usage.session_window_share` — a session's share = the sum of its attributed deltas, per window
   (`five_hour_pct`, `seven_day_pct`), by `(account, session_id)`. **A materialized view since migration 0023** (the view took ~12 s per
   read): `ingest` runs `REFRESH MATERIALIZED VIEW CONCURRENTLY` on it after the collectors and the repair pass (`src/pg/window-share.ts`;
-  `collector_state` key `window-share` holds the outcome), so it is at most one ingest interval (15 min) behind `records` / `quota_samples`
+  `collector_state` key `window-share` holds the outcome), and rebuilds it at most hourly (from all history; `--full` rebuilds it now), so it is up to an hour plus one ingest interval (about 75 min) behind `records` / `quota_samples`
   and a filtered read is an index lookup on the unique `(account, session_id)` index. A manual refresh: `REFRESH MATERIALIZED VIEW
   usage.session_window_share` as the `usage` role. `window_attribution` stays a live view (0023 reads each interval's records through
   the `(account, ts)` index, ~1 s instead of ~13 s). A subagent is a session of its own; a tree's share is the

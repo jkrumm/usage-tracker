@@ -71,7 +71,8 @@
   run repeats their scan (idempotent upserts). `ingest` prints a `start` line per collector and pass and a result line at its end:
   the last `start` without one names where a killed run stood.
 - Claude Code resumes by byte offset per file (the cursor is a JSON map in `collector_state`) and only advances past
-  complete lines; re-scanning is a `--full` backfill. The offset is **bytes** (the chunk is read as bytes and split on `0x0A`;
+  complete lines. A completed walk of a root drops the offsets of files under it that are gone; roots not walked (an
+  absent mirror, a removed environment) keep theirs; re-scanning is a `--full` backfill. The offset is **bytes** (the chunk is read as bytes and split on `0x0A`;
   before 2026-10-30 it was a character index, which undershot on multibyte text and re-read part of every such file on every
   poll). Cursors saved by the old code sit short of the true offset, never past it, so the first poll after the fix loses
   no line and writes the exact offset.

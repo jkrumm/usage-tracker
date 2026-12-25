@@ -104,6 +104,31 @@ describe('claude-code two-root collector', () => {
     resetAgentGatewayWindowsCacheForTest()
   })
 
+  test('a deleted transcript loses its offset, a root that is not walked keeps its own', async () => {
+    const kept = join(localDir, 'kept.jsonl')
+    const deleted = join(localDir, 'deleted.jsonl')
+    writeFileSync(kept, assistantLine('kept-req'))
+    writeFileSync(deleted, assistantLine('deleted-req'))
+    setSyncOverrideForTest(async () => ({
+      ok: true,
+      logsOk: true,
+      codexOk: true,
+      usageJsonlOk: true,
+    }))
+    const first = await claudeCodeCollector.collect({ cursor: null, full: false, log })
+    // The mirror has no directory yet, so nothing walks it.
+    const unwalked = join(iumacProjectsDir(), 'mirror-session.jsonl')
+    const offsets = { ...JSON.parse(first.cursor!), [unwalked]: 42 }
+    rmSync(deleted)
+
+    const second = await claudeCodeCollector.collect({
+      cursor: JSON.stringify(offsets),
+      full: false,
+      log,
+    })
+    expect(Object.keys(JSON.parse(second.cursor!)).sort()).toEqual([kept, unwalked].sort())
+  })
+
   test('offsets for local and mirror files coexist without colliding; mirror carries machine, local leaves it null', async () => {
     const localFile = join(localDir, 'local-session.jsonl')
     writeFileSync(localFile, assistantLine('local-req'))

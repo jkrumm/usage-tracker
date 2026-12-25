@@ -10,6 +10,20 @@ export async function loadCursor(sql: SQL, source: string): Promise<string | nul
   return row?.cursor ?? null
 }
 
+/** The last outcome stored for a key; null before its first run. */
+export async function loadState(
+  sql: SQL,
+  source: string,
+): Promise<{
+  cursor: string | null
+  status: StateUpdate['status'] | null
+  note: string | null
+} | null> {
+  const [row] =
+    await sql`SELECT cursor, last_status, last_note FROM usage.collector_state WHERE source = ${source}`
+  return row ? { cursor: row.cursor, status: row.last_status, note: row.last_note } : null
+}
+
 export interface StateUpdate {
   /** New watermark; `undefined` keeps the stored one (an errored run must not lose its cursor). */
   cursor?: string | null

@@ -26,6 +26,18 @@ if [[ ! -x "$JOBRUN" ]]; then
   exit 1
 fi
 
+# The machine label every sample carries, read once here: without it each 60 s run starts system_profiler for it. Only
+# the override or the hardware label is pinned, never the hostname fallback of a failed probe.
+MACHINE="$(cd "$REPO" && "$BUN" -e 'import { macModel } from "./src/machine.ts"
+console.log(process.env.USAGE_MACHINE?.trim() || macModel() || "")')"
+MACHINE_ENV=""
+if [[ -n "$MACHINE" && "$MACHINE" != *[\<\&]* ]]; then
+  MACHINE_ENV="<key>USAGE_MACHINE</key>
+        <string>${MACHINE}</string>"
+else
+  echo "warning: no hardware label — quota-sample derives it on every run" >&2
+fi
+
 mkdir -p "$(dirname "$PLIST")"
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
@@ -81,6 +93,7 @@ cat > "$TMP" <<PLIST
         <string>${HOME}/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
         <key>HOME</key>
         <string>${HOME}</string>
+        ${MACHINE_ENV}
     </dict>
 
     <!-- No ProcessType on purpose: Background throttles CPU and I/O, and on a loaded host the 30 ms claude-account
