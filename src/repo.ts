@@ -29,7 +29,7 @@ const ROOT = /^\/(?:Users|home)\/[^/]+\/(SourceRoot|IuRoot)(?:\/([^/]+))?(?:\/([
  */
 export const THROWAWAY_NAME = /^(?:scratch-\d+|clone|oc-trial-dir|oc-smoke|work)$/
 /** A glob, variable or placeholder from a tool command (`SourceRoot/*`, `$REPO`, `<repo>`) is no directory name. Valid in JavaScript and Postgres, as above. */
-export const NOT_A_REPO_NAME = /[^A-Za-z0-9._/-]/
+export const NOT_A_REPO_NAME = /[*?{}$<>[\]]/
 const SIBLING_WORKTREE = /^(.+?)-(?:w\d+(?:-trial)?|wt)$/
 const HERMES_PATH = /^\/(?:Users|home)\/[^/]+\/\.hermes\/hermes-agent(?:\/|$)/
 /** The home of a factory team member (`queue-manager`, `basalt-maintainer`): its work is the factory's. */

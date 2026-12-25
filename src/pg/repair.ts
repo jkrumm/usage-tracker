@@ -34,7 +34,7 @@ import { payload } from './writer.ts'
 // transcript: the stage 2 scan only selects claude-code sessions.
 //
 // Set-based over distinct tuples, idempotent (an UPDATE only touches a row whose values differ), never touches a cost
-// column, never overwrites a non-NULL workspace or issue_id, never erases a repo (a throwaway name is none). Changed records get a new `ingested_at`
+// column, never overwrites a non-NULL workspace or issue_id, never erases a repo (a throwaway name or a glob is none). Changed records get a new `ingested_at`
 // so a reader that syncs by it sees the correction. A dry run does the same inside a transaction it rolls back.
 
 /** An ongoing pass looks at this many days; `full` at everything. */
