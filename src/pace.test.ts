@@ -38,17 +38,30 @@ async function portalBurn(usdPerDay: number): Promise<void> {
   })
 }
 
-/** Admin API cost of one account: the same spend on each of the last 7 days. */
+async function platformCost(account: string, daysBack: number, usd: number): Promise<void> {
+  await db`INSERT INTO usage.platform_cost (account, day, model, api_key_id, cost_usd, refreshed_at)
+           VALUES (${account}, ${addDays(TODAY, -daysBack)}::date, 'claude-sonnet-5-5', 'k', ${usd}, ${new Date(NOW).toISOString()}::timestamptz)`
+}
+
+/** Admin API cost of one account: the same spend on each of the 7 days before today. */
 async function platformBurn(account: string, usdPerDay: number): Promise<void> {
-  for (let i = 0; i < 7; i++)
-    await db`INSERT INTO usage.platform_cost (account, day, model, api_key_id, cost_usd, refreshed_at)
-             VALUES (${account}, ${addDays(TODAY, -i)}::date, 'claude-sonnet-5-5', 'k', ${usdPerDay}, ${new Date(NOW).toISOString()}::timestamptz)`
+  for (let i = 1; i <= 7; i++) await platformCost(account, i, usdPerDay)
 }
 
 describePg('paceWarnings', () => {
   test('a credit cycle whose last 7 days burn past its grant warns', async () => {
     await cycle('iu', '2026-11-21', '2026-12-21', 200, 150)
     await platformBurn('iu', 5)
+    expect(await paceWarnings(db, { now: NOW })).toEqual([
+      'pace: credit iu $150.00 of $200.00, on pace for $215.00',
+    ])
+  })
+
+  test('spend of today and of the eighth day back does not change the credit pace', async () => {
+    await cycle('iu', '2026-11-21', '2026-12-21', 200, 150)
+    await platformBurn('iu', 5)
+    await platformCost('iu', 0, 1000)
+    await platformCost('iu', 8, 1000)
     expect(await paceWarnings(db, { now: NOW })).toEqual([
       'pace: credit iu $150.00 of $200.00, on pace for $215.00',
     ])

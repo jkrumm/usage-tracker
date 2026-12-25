@@ -320,6 +320,7 @@ self-service portal answers it per key: `GET https://ue-self-service.app.iu-it.o
 with the key itself as `Authorization: Bearer` (no SSO, no browser). Query: `from`, `to`
 (`YYYY-MM-DD`, inclusive) and `granularity` (`day|week|month|none`), each at most once, nothing
 else (400); the default is the last 30 days, today included, daily. A bad key is 401.
+The daily fetch asks from 30 days before today to today (31 days, the series `latest.json` publishes).
 `tools/iu-portal/api.ts` (`fetchReport`) does the request, `parse.ts` (`toDocument`) the
 assembly; the mini's `collectPortal` (`src/collectors/iu-portal.ts`) calls them with the key
 from `secrets-run` (never written).
@@ -368,6 +369,8 @@ ref, a failed read or a value starting `REPLACE` skips that org with one log lin
   to the end of today, split into requests of at most 31 days. The whole window is re-read every pass and upserted (values are revised until
   about 7 days after month end). Rows are written per org in one transaction after all requests succeeded; a failing org (4xx, timeout,
   bad shape) is logged and skipped without touching the others.
+  A refused key (401 / 403) and an account registry that exists but cannot be read also count as errors of the pass, so
+  `health` turns red; a timeout or a 5xx stays a quiet skip.
 - **Lag.** `data_refreshed_at` is the provider's snapshot, minutes to hours (docs: typically 4 h, up to 24 h) behind now, and is stamped
   on each row. A cycle reconciles only when that snapshot is past its end (`docs/usage-schema.md` §Credit pass).
 - **Missing key / `me2`.** `me2`'s refs hold a placeholder until its Console org exists; it is skipped, and with `cycleDay: null` it gets no cycles either.

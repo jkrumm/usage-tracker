@@ -41,7 +41,15 @@ export interface CostFetch {
 }
 
 /** Why a request failed, never carrying the key or the response body. */
-export class AdminApiError extends Error {}
+export class AdminApiError extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status of a refused request; absent for every other failure. */
+    readonly status?: number,
+  ) {
+    super(message)
+  }
+}
 
 /**
  * The trailing window to re-query: from the earlier of the previous cycle's start and `trailingDays` back (never before
@@ -168,7 +176,7 @@ async function fetchChunk(
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined) // release the connection; the body is never read or logged
-      throw new AdminApiError(`HTTP ${res.status}`)
+      throw new AdminApiError(`HTTP ${res.status}`, res.status)
     }
     const body = (await res.json().catch(() => null)) as CostResponse | null
     if (opts.deadline.aborted) throw new AdminApiError('deadline exceeded')

@@ -41,7 +41,10 @@ export interface CreditPassResult {
   platformCost: number
   /** credit_cycles rows upserted. */
   cycles: number
-  /** Accounts that failed outright (Postgres, bad cycleDay); an Admin API refusal is a skip, not an error. */
+  /**
+   * Accounts that failed outright (Postgres, bad cycleDay) or whose Admin key was refused (401 / 403), and 1 for an
+   * unreadable registry. A timeout or another Admin API failure is a skip, not an error.
+   */
   errors: number
 }
 
@@ -52,7 +55,10 @@ function registryPath(): string {
   )
 }
 
-/** The accounts that have a `platform` block; an absent registry (not the mini) is an empty list. */
+/**
+ * The accounts that have a `platform` block; an absent registry (not the mini) is an empty list. Throws when the file is
+ * there and cannot be read or parsed.
+ */
 export function loadPlatformAccounts(path = registryPath()): PlatformAccount[] {
   if (!existsSync(path)) {
     log.info(`credit: no account registry at ${path}, skipped`)
@@ -62,10 +68,10 @@ export function loadPlatformAccounts(path = registryPath()): PlatformAccount[] {
   try {
     parsed = JSON.parse(readFileSync(path, 'utf8'))
   } catch (err) {
-    log.warn(
-      `credit: account registry ${path} unreadable (${err instanceof Error ? err.name : 'error'}), skipped`,
+    throw new Error(
+      `account registry ${path} unreadable (${err instanceof Error ? err.name : 'error'})`,
+      { cause: err },
     )
-    return []
   }
   const out: PlatformAccount[] = []
   for (const [id, acct] of Object.entries(parsed.accounts ?? {})) {
@@ -242,6 +248,7 @@ async function runAccount(
       } catch (err) {
         if (!(err instanceof AdminApiError)) throw err
         log.warn(`credit: ${account.id}: admin API ${err.message}, platform_cost skipped`)
+        if (err.status === 401 || err.status === 403) result.errors++
       }
       if (got) {
         await writePlatformCost(sql, account.id, got.rows, got.chunks)
@@ -276,7 +283,7 @@ async function runAccount(
 
 /**
  * Run the pass. Each org is isolated: a missing key or a failing Admin API call skips that org's platform_cost (one log
- * line, no secret) and its credit_cycles still get their metered figure; any other failure (a Postgres error, a bad
+ * line, no secret) and its credit_cycles still get their metered figure (a refused key also counts in `errors`); any other failure (a Postgres error, a bad
  * cycleDay) is logged against the account, counted in `errors`, and the next account goes on.
  */
 export async function runCreditPass(
@@ -285,7 +292,14 @@ export async function runCreditPass(
 ): Promise<CreditPassResult> {
   const now = opts.now ?? new Date()
   const result: CreditPassResult = { platformCost: 0, cycles: 0, errors: 0 }
-  for (const account of opts.accounts ?? loadPlatformAccounts()) {
+  let accounts: PlatformAccount[]
+  try {
+    accounts = opts.accounts ?? loadPlatformAccounts()
+  } catch (err) {
+    log.error(`credit: ${err instanceof Error ? err.message : String(err)}`)
+    return { ...result, errors: 1 }
+  }
+  for (const account of accounts) {
     try {
       await runAccount(sql, account, opts, now, result)
     } catch (err) {

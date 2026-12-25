@@ -531,12 +531,43 @@ describePg('credit pass: isolation (Postgres)', () => {
     expect((await cycles('iu')).length).toBe(2)
   })
 
-  test('a malformed registry file is an empty registry, not a crash', () => {
+  test('a refused Admin key makes the pass an error and still meters the cycles', async () => {
+    for (const status of [401, 403]) {
+      state.status['iu-key'] = status
+      expect(await run([IU])).toEqual({ platformCost: 0, cycles: 2, errors: 1 })
+    }
+  })
+
+  test('a 500 and a timeout are quiet skips', async () => {
+    state.status['iu-key'] = 500
+    expect((await run([IU])).errors).toBe(0)
+    delete state.status['iu-key']
+    state.delayMs = 200
+    expect((await run([IU], { deadlineMs: 20 })).errors).toBe(0)
+  })
+
+  test('an unreadable registry makes the pass an error, an absent one does not', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'credit-reg-'))
+    const before = process.env.USAGE_CLAUDE_ACCOUNTS
+    try {
+      const path = join(dir, 'accounts.json')
+      process.env.USAGE_CLAUDE_ACCOUNTS = path
+      expect((await runCreditPass(db)).errors).toBe(0)
+      writeFileSync(path, '{ half written')
+      expect((await runCreditPass(db)).errors).toBe(1)
+    } finally {
+      if (before === undefined) delete process.env.USAGE_CLAUDE_ACCOUNTS
+      else process.env.USAGE_CLAUDE_ACCOUNTS = before
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a malformed registry file throws; a malformed account is skipped', () => {
     const dir = mkdtempSync(join(tmpdir(), 'credit-reg-'))
     try {
       const path = join(dir, 'accounts.json')
       writeFileSync(path, '{ half written')
-      expect(loadPlatformAccounts(path)).toEqual([])
+      expect(() => loadPlatformAccounts(path)).toThrow(/unreadable/)
       writeFileSync(
         path,
         JSON.stringify({

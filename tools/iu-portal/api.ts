@@ -11,15 +11,16 @@ const REQUEST_TIMEOUT_MS = 30_000
 
 /** 401/403: the portal does not accept the key. */
 export class KeyRejected extends Error {}
-/** DNS, TLS, connection or timeout: the request never got an answer. */
+/** DNS, TLS, connection or timeout: the request never got a whole answer. */
 export class PortalUnreachable extends Error {}
 
-/** Daily: the API's default 30 days. Monthly: this month and the two whole months before it. */
+/** Daily: 30 days before today to today, the 31 days latest.json publishes. Monthly: this month and the two before it. */
 export function costsQuery(granularity: Granularity, now: Date): string {
-  if (granularity === 'daily') return '?granularity=day'
-  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1))
+  const [year, month, date] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()]
+  const daily = granularity === 'daily'
+  const from = new Date(daily ? Date.UTC(year, month, date - 30) : Date.UTC(year, month - 2, 1))
   const day = (d: Date) => d.toISOString().slice(0, 10)
-  return `?from=${day(from)}&to=${day(now)}&granularity=month`
+  return `?from=${day(from)}&to=${day(now)}&granularity=${daily ? 'day' : 'month'}`
 }
 
 export interface FetchReportOptions {
@@ -34,17 +35,18 @@ export async function fetchReport(
 ): Promise<PortalDocument> {
   const now = opts.now ?? new Date()
   let res: Response
+  let body: string
   try {
     res = await (opts.fetch ?? fetch)(COSTS_URL + costsQuery(granularity, now), {
       headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
+    body = await res.text()
   } catch (err) {
     throw new PortalUnreachable(
       `portal unreachable: ${err instanceof Error ? err.message : String(err)}`,
     )
   }
-  const body = await res.text()
   if (res.status === 401 || res.status === 403)
     throw new KeyRejected(`portal rejected the key (HTTP ${res.status})`)
   if (!res.ok) throw new Error(`portal answered HTTP ${res.status}: ${body.slice(0, 200)}`)

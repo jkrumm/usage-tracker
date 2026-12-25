@@ -50,7 +50,7 @@ import { fitWeights, formatFit } from './window-fit.ts'
 const HELP = `usage-tracker — local token/cost telemetry across AI tools
 
 USAGE
-  usage-tracker <command> [options]
+  usage-tracker <command> [options]     A flag the command does not know exits 2 before anything connects
 
 COMMANDS
   ingest                 Run all available collectors incrementally (default)
@@ -119,24 +119,6 @@ ENV
   USAGE_IUMAC_DISABLE  Set to "1" to disable the MacBook mirror entirely
 `
 
-const COMMANDS = new Set([
-  'ingest',
-  'health',
-  'repair',
-  'quota',
-  'quota-sample',
-  'pin',
-  'iu-portal',
-  'credit',
-  'stats',
-  'sources',
-  'billing-audit',
-  'budget',
-  'reprice',
-  'window',
-  'report',
-])
-
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
@@ -167,24 +149,43 @@ function positive(args: string[], name: string): number | undefined {
   return n
 }
 
-// The value flags of each command. A flag without a value must not fall back to its default
-// (--account alone would report every account), so it is refused here, before anything connects.
-const VALUE_FLAGS: Record<string, string[]> = {
-  ingest: ['--source'],
-  quota: ['--days'],
-  credit: ['--days'],
-  reprice: ['--model'],
-  budget: ['--key', '--explain'],
-  'iu-portal': ['--key'],
-  stats: ['--by', '--since'],
-  'billing-audit': ['--since', '--session'],
-  window: ['--by', '--days', '--top', '--account', '--format'],
-  report: ['--week', '--top', '--format', '--out'],
+// Every command and the flags it knows: `value` flags take the next argument, `bool` flags stand alone. Anything else
+// that starts with "-" is refused: an ignored "--dryrun" would write.
+const COMMANDS: Record<string, { value?: string[]; bool?: string[] }> = {
+  ingest: { value: ['--source'], bool: ['--full'] },
+  health: {},
+  repair: { bool: ['--dry-run', '--full'] },
+  quota: { value: ['--days'] },
+  'quota-sample': {},
+  pin: { bool: ['--dry-run'] },
+  'iu-portal': { value: ['--key'] },
+  credit: { value: ['--days'] },
+  stats: { value: ['--by', '--since'] },
+  sources: {},
+  'billing-audit': { value: ['--since', '--session'] },
+  budget: { value: ['--key', '--explain'] },
+  reprice: { value: ['--model'], bool: ['--dry-run'] },
+  window: { value: ['--by', '--days', '--top', '--account', '--format'], bool: ['--fit'] },
+  report: { value: ['--week', '--top', '--format', '--out'] },
+  'pg-migrate': {},
+  'prices-sync': {},
+  'prices-seed-history': { value: ['--since'] },
+}
+
+/** Refuses a flag the command does not know; a value flag's argument is not read as a flag. */
+function knownFlags(cmd: string, args: string[]): void {
+  const { value = [], bool = [] } = COMMANDS[cmd] ?? {}
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    if (value.includes(arg)) i++
+    else if (arg.startsWith('-') && !bool.includes(arg))
+      throw new UsageError(`unknown flag "${arg}" for ${cmd}`)
+  }
 }
 
 /** Refuses a bad flag before the database is opened; the branches read the same values again. */
 function checkUsage(cmd: string, rest: string[]): void {
-  needValue(rest, VALUE_FLAGS[cmd] ?? [])
+  needValue(rest, COMMANDS[cmd]?.value ?? [])
   if (cmd === 'stats' || cmd === 'billing-audit') positive(rest, '--since')
   if (cmd === 'ingest') {
     const only = flag(rest, '--source')
@@ -210,13 +211,14 @@ async function main(): Promise<number> {
     return 0
   }
 
-  const pgCode = await runPgCommand(cmd, rest)
-  if (pgCode !== null) return pgCode
-
-  if (!COMMANDS.has(cmd)) {
+  if (!Object.hasOwn(COMMANDS, cmd)) {
     process.stderr.write(`unknown command "${cmd}"\n\n${HELP}`)
     return 2
   }
+  knownFlags(cmd, rest)
+
+  const pgCode = await runPgCommand(cmd, rest)
+  if (pgCode !== null) return pgCode
 
   checkUsage(cmd, rest)
   if (cmd === 'ingest' || (cmd === 'report' && rest[0] === 'weekly')) startJobTelemetry()

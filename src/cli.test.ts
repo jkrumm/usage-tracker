@@ -27,6 +27,14 @@ describe('a usage error exits 2 in one line, before connecting', () => {
     [['quota', '--days'], '--days needs a value'],
     [['window', '--account'], '--account needs a value'],
     [['report', 'weekly', '--out'], '--out needs a value'],
+    [['reprice', '--dryrun'], 'unknown flag "--dryrun" for reprice'],
+    [['repair', '--dryrun'], 'unknown flag "--dryrun" for repair'],
+    [['pin', '-dry-run'], 'unknown flag "-dry-run" for pin'],
+    [['ingest', '--source=codex'], 'unknown flag'],
+    [['health', '--full'], 'unknown flag'],
+    [['pg-migrate', '--dry-run'], 'unknown flag'],
+    [['prices-sync', '--dry-run'], 'unknown flag'],
+    [['prices-seed-history', '--sinse', '2026-05-01'], 'unknown flag "--sinse"'],
   ]
   for (const [args, names] of cases) {
     test(args.join(' '), () => {
@@ -38,6 +46,15 @@ describe('a usage error exits 2 in one line, before connecting', () => {
       expect(p.stdout.toString()).toBe('')
     })
   }
+
+  test('every known flag is accepted', () => {
+    for (const args of [
+      ['reprice', '--model', 'm', '--dry-run'],
+      ['repair', '--dry-run', '--full'],
+      ['window', '--fit', '--days', '7'],
+    ])
+      expect(cli(args).exitCode).not.toBe(2)
+  })
 
   test('a valid --since is not refused', () => {
     expect(cli(['stats', '--since', '7']).exitCode).not.toBe(2)

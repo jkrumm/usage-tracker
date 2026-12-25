@@ -1,4 +1,5 @@
 import type { SQL } from 'bun'
+import { addDays } from '../tools/iu-portal/latest.ts'
 import { buildBudget } from './budget.ts'
 import { IU_KEYS } from './iu-keys.ts'
 
@@ -23,6 +24,8 @@ const line = (what: string, spent: number, limit: number, projection: number) =>
 
 export async function paceWarnings(sql: SQL, { now }: { now: number }): Promise<string[]> {
   const warnings: string[] = []
+  const today = new Date(now).toISOString().slice(0, 10)
+  const burnFrom = addDays(today, -BURN_DAYS)
 
   const cycles = (await sql`
     SELECT account,
@@ -35,11 +38,11 @@ export async function paceWarnings(sql: SQL, { now }: { now: number }): Promise<
   for (const c of cycles) {
     const elapsed = (now - c.startMs) / DAY_MS
     if (elapsed < MIN_CYCLE_DAYS) continue
-    // What is spent plus the last 7 days' burn (the Admin API's platform_cost) over the days left: a cycle whose spend
+    // What is spent plus the burn of the 7 complete UTC days before today (the Admin API's platform_cost) over the days left: a cycle whose spend
     // stopped projects to what it spent, not to its early mean.
     const [row] = (await sql`
       SELECT coalesce(sum(cost_usd), 0)::float8 AS burn7 FROM usage.platform_cost
-      WHERE account = ${c.account} AND day >= (${new Date(now - BURN_DAYS * DAY_MS).toISOString()}::timestamptz)::date`) as {
+      WHERE account = ${c.account} AND day >= ${burnFrom}::date AND day < ${today}::date`) as {
       burn7: number
     }[]
     const projection =
