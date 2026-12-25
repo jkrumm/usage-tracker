@@ -1,0 +1,22 @@
+title: "A stuck copy from the MacBook no longer eats the ingest's ten minutes"
+kind: bug
+prio: 20
+after: [sw-ut-finished, sw-ut-batches]
+paths:
+  - "src/remote.ts"
+  - "src/report.ts"
+  - "src/report.test.ts"
+facts:
+  why: |-
+    Five ingests in a row were killed at their 600 s deadline on 24 December (21:36 to 23:29 UTC); Argo's usage was 2.5 h old. The first was still copying transcripts from the MacBook at 589 s, though that step has a budget of 150 s; the other four left no line. The whole backlog then took 180 s in one good run, so it was not the amount.
+  what: |-
+    Record, second reader's verdict and what must be respected: ~/.local/state/plan/sweep/out/errors/groups/jobs-red.json (local to the mini). Re-check every line before acting and leave out what no longer holds. Entry 1, and jobs-silent.json entry 6.
+    src/remote.ts:155-160 (SYNC_BUDGET_MS, rsyncDir, SSH_OPTS). Likely, not proven: after the kill of rsync the code waits for its stderr, which the surviving ssh child keeps open; the ssh options have no ServerAliveInterval. src/report.ts unpricedByModel.
+  change: |-
+    Bound the whole copy step by the clock and never wait on the pipes of a killed copy; end its ssh child too. One line per leg with start, end and seconds. The line "unpriced by model" counts the last 7 days, without failed calls and without <synthetic>: today it shows 30,496 rows of all time, most of them probes and failures.
+  acceptance: |-
+    A test: a copy whose child keeps the pipe open ends within the budget and the collectors run. Query: jobrun spans of com.jkrumm.usage-tracker with rc 124, 6 in 14 days today. The unpriced line after a run names only models used in the last week. make check passes.
+  decided: |-
+    The scope and each default here are the sweep's (production record of 10 to 24 December 2026), never the owner's. One revert undoes the row.
+  not: |-
+    Batches with a kept cursor (sw-ut-batches). Do not leave out calls with 0 tokens: speech calls have none and are really unpriced.
