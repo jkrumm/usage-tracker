@@ -20,7 +20,7 @@ facts:
   what: |-
     src/pg/testing.ts:1-100, src/pg/testing.test.ts, src/pg/fixture.ts:25-33, src/pg/factory-read.test.ts:25-27; the sentences in AGENTS.md:19-23, src/AGENTS.md:14, docs/usage-schema.md:17-18 and the Makefile.
   change: |-
-    scratchDb() uses startTestDatabase, with a template for the migrated fixture whose prepare step creates the factory role, migrates and closes its connection. describePg and scratchDb keep their names, so the 40 files that use them stay. Tests of the migrations still get an empty database. Delete the name guard with its test, the skip path, and the early return of the grant test.
+    scratchDb() uses startTestDatabase, with a template for the migrated fixture whose prepare step creates the factory role, migrates and closes its connection. describePg and scratchDb keep their names, so the 40 files that use them stay. Tests of the migrations still get an empty database. factory-read.test.ts is the exception: its grant test needs the factory role, which only the template's prepare step creates, so it takes the migrated template copy; `make test ARGS=src/pg/factory-read` passes on its own. Delete the name guard with its test, the skip path, and the early return of the grant test.
   acceptance: |-
     - make check passes with 0 skipped, and the grant test asserts its privileges.
     - psql on the live server lists no usage_test_ database during a run.
