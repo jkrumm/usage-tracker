@@ -15,9 +15,9 @@ facts:
     Read at 6b33584. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     src/cli.ts:159-202, :213-214, :308-359, src/pg/cli.ts:27-38; src/credit/index.ts:56-69 and :240-245; tools/iu-portal/latest.ts:72 with tools/iu-portal/api.ts:19 and :36-47, tools/iu-portal/api.test.ts:11-29; src/pace.ts:40-46.
   change: |-
-    Refuse every flag a command does not know, with exit 2 before anything connects, for the Postgres commands too. Count a 401, a 403 and an unreadable registry as errors of the credit pass. Fetch 31 days for the daily series. Read the body inside the try that says unreachable. Take the seven complete UTC days before today for the pace.
+    Refuse every flag a command does not know, with exit 2 before anything connects, for the Postgres commands too. Count a 401, a 403 and an unreadable registry as errors of the credit pass. Fetch 31 days for the daily series (from, to and granularity=day in the daily query). Tinycast reads the MacBook's own latest.json, written by a copy of tools/iu-portal there: once the change is deployed, run make iu-portal-setup (a dialog on the MacBook) and do not wait for its answer. Read the body inside the try that says unreachable. Take the seven complete UTC days before today for the pace.
   acceptance: |-
-    Tests: reprice --dryrun exits 2 and writes nothing, a 401 makes the pass an error, a timeout does not, the first of 31 days carries its value, a body that breaks off is unreachable, spend of today and of the eighth day back does not change the pace. make check passes.
+    Tests: reprice --dryrun exits 2 and writes nothing, a 401 makes the pass an error, a timeout does not, an unreadable registry makes it an error and an absent one does not (src/credit/credit.test.ts:534 pins the empty list today), the daily request asks from 30 days before today to today (api.test.ts; latest.test.ts:41 is green today and proves nothing), the ship names the dialog of make iu-portal-setup, a body that breaks off is unreachable, spend of today and of the eighth day back does not change the pace. make check passes.
   decided: |-
     Timeouts and 5xx stay quiet skips, so one slow answer does not turn verify red: the sweep's.
   not: |-
