@@ -14,6 +14,8 @@ after:
   - "sw-ut-check"
   - "sw-ut-finished"
   - "sw-ut-cadence"
+issue: 11620
+outcome: done
 facts:
   why: |-
     The harness opens a superuser connection to the mini's live Postgres and creates and drops databases there; only a name pattern stands between a test and the real data. When the server is missing the suites skip and the run is green. basalt-server/test, which this repo already installs and uses in two tests, starts a cluster of its own and copies a migrated template.
