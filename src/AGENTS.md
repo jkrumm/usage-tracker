@@ -11,8 +11,8 @@ Paths are from the repo root.
 - `src/claude-environments.ts` — the Claude Code environments with their own `CLAUDE_CONFIG_DIR` (the Big Step workbench): one
   transcript root each, the lane every record takes and the account its login belongs to. `docs/collectors.md` §Claude Code environments.
 - `src/pg/` — `connect.ts`, `migrate.ts`, `cli.ts` (the Postgres commands); `writer.ts` (`upsertRecords`: records,
-  sessions, cost via SQL), `sessions.ts`, `session-env.ts`, `state.ts`; `testing.ts` + `fixture.ts` (scratch-database
-  harness). Migrations: `migrations/pg/NNNN_name.sql`, `make pg-migrate`. Shape and rules: `docs/usage-schema.md`.
+  sessions, cost via SQL), `sessions.ts`, `session-env.ts`, `state.ts`; `testing.ts` + `fixture.ts` (test harness: a private
+  cluster per run). Migrations: `migrations/pg/NNNN_name.sql`, `make pg-migrate`. Shape and rules: `docs/usage-schema.md`.
 - `src/credit/` — the credit pass (`index.ts` registry + secrets + `runCreditPass`, `admin-api.ts` Admin API cost fetch, `cycle.ts` cycle
   math): the Admin API's daily cost into `usage.platform_cost` (migration 0015) and the current + previous `usage.credit_cycles` with
   metered/reconciled/unspent. Run by `ingest` after the collectors, at most hourly (`collector_state` key `credit`), or `credit [--days N]` (never throttled; exit 1 on a failed account); `docs/usage-schema.md` §Credit pass.

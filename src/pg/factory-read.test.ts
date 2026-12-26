@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test'
+import { MIGRATED } from './fixture.ts'
 import { migrate, readMigrations } from './migrate.ts'
 import { describePg, scratchDb } from './testing.ts'
 
-// Migration 0022 grants the software-factory's `factory` role read access to three relations. Roles are
-// cluster-wide, so the suite never creates one: it proves the guard (a server without `factory` still migrates),
-// idempotency, and, where the server has the role, the exact privilege set.
+// Migration 0022 grants the software-factory's `factory` role read access to three relations. The migrated template
+// creates that role before it migrates, so the suite proves idempotency and the exact privilege set.
 
 describePg('migration 0022 factory read grant', () => {
-  const db = scratchDb()
+  const db = scratchDb(MIGRATED)
   const grantSql = () => {
     const m = readMigrations().find((f) => f.name === 'factory_read')
     if (!m) throw new Error('migration factory_read missing')
@@ -21,10 +21,8 @@ describePg('migration 0022 factory read grant', () => {
     await sql.unsafe(grantSql()).simple()
   })
 
-  test('the factory role, when the server has one, reads its relations and nothing else', async () => {
+  test('the factory role reads its relations and nothing else', async () => {
     const sql = await db.connect()
-    const [role] = await sql`SELECT 1 AS ok FROM pg_roles WHERE rolname = 'factory'`
-    if (!role) return
     const can = async (priv: string, rel: string) => {
       const [r] = await sql`SELECT has_table_privilege('factory', ${rel}, ${priv}) AS ok`
       return r.ok as boolean

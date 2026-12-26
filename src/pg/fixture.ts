@@ -1,4 +1,5 @@
-import type { SQL } from 'bun'
+import { SQL } from 'bun'
+import type { TestTemplate } from 'basalt-server/test'
 import { migrate } from './migrate.ts'
 import { scratchDb } from './testing.ts'
 
@@ -24,15 +25,24 @@ const STATE_TABLES = [
   'usage.hourly_dirty',
 ]
 
+/** Migrated once per run; every copy also sees the software-factory's `factory` role, so the grants to it apply. */
+export const MIGRATED: TestTemplate = {
+  key: 'usage-migrated',
+  async prepare(url) {
+    const sql = new SQL({ url, max: 2 })
+    try {
+      await sql.unsafe('CREATE ROLE factory')
+      await migrate(sql)
+    } finally {
+      await sql.close()
+    }
+  },
+}
+
 export function migratedDb(): { sql(): Promise<SQL>; reset(): Promise<SQL> } {
-  const db = scratchDb()
+  const db = scratchDb(MIGRATED)
   let pool: Promise<SQL> | undefined
-  const sql = (): Promise<SQL> =>
-    (pool ??= (async () => {
-      const s = await db.connect()
-      await migrate(s)
-      return s
-    })())
+  const sql = (): Promise<SQL> => (pool ??= db.connect())
   return {
     sql,
     async reset() {
