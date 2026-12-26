@@ -199,7 +199,7 @@ interface FamilyRow {
  * usage endpoint. Statusline and peer copies are left out: sessions report the percentage they cached, so those series
  * flap (88, 72, 88) and every bounce up reads as usage, more than 2000 points in two weeks of one account. A drop inside
  * a window is the provider resetting it: 0 points, the climb after it counts. A moved reset is a fresh window with
- * baseline 0 that started one window length before it. Readings and bounds otherwise as usage.window_intervals (0012).
+ * baseline 0 that started one window length before it. Readings and bounds otherwise as usage.window_intervals.
  */
 const INTERVALS_CTE = `WITH readings AS (
   SELECT DISTINCT ON (q.account, v.win, q.sampled_at)

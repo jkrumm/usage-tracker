@@ -320,9 +320,17 @@ Rows from before the migration with a percent were set to `open`. A `none` needs
 
 Built in `0011_window_share.sql`, rebuilt per window in `0012_window_share_per_window.sql`, views only (nothing stored):
 
-- `usage.window_intervals` — per account and window (`five_hour` | `seven_day`), each pair of consecutive readings *of that window*
+- `usage.window_readings` (migration 0046) — the readings that count, per account and window. Sessions report the percentage
+  they cached, so the raw series flaps (88, 72, 88). The usage endpoint's own readings (`source = 'oauth'`) are anchors.
+  Any other reading (`statusline`, `peer`) counts only between the anchor behind it and the one ahead of it, and the series
+  between two anchors never falls, so their points add up to the endpoint's and the finer timing stays. Where the endpoint
+  fell inside one window (the provider reset it), only readings up to the lower anchor count, so the movement after the
+  reset is seen. After the last anchor a reading must not be below it; a reading taken after its `resets_at` never counts.
+  Not corrected: a stale high value echoed after a reset the endpoint has not seen yet counts until the next anchor.
+  `window --fit` reads the endpoint's readings alone and does not use this view.
+- `usage.window_intervals` — per account and window (`five_hour` | `seven_day`), each pair of consecutive `window_readings` *of that window*
   (a reading without the window's pct or `resets_at` is no reading of it, so a gap does not lose the movement across it; per
-  `(account, window, sampled_at)` the first complete reading wins, machines collapsed) is an interval `(from_at, to_at]` with `delta_pct`, the points
+  `(account, window, sampled_at)` the endpoint's row wins, else the first complete one, machines collapsed) is an interval `(from_at, to_at]` with `delta_pct`, the points
   the window moved, plus `records_cost` / `records_n` of the account's Max records inside it. Only intervals with
   `delta_pct > 0` are listed. **Same window**: `resets_at` within 60 s of the previous reading (the statusline jitters it by a
   second), `delta = pct - prev pct` floored at 0, `from_at` = the previous reading. **Fresh window** (`resets_at` moved):

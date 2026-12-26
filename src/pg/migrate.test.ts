@@ -69,6 +69,8 @@ describePg('pg migrations', () => {
       'week_weights',
       'window_attribution',
       'window_intervals',
+      'window_quiet_intervals',
+      'window_readings',
     ])
     // Stored since migration 0023 (information_schema.tables does not list materialized views).
     const stored = await sql`SELECT matviewname FROM pg_matviews WHERE schemaname = 'usage'`

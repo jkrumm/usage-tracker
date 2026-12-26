@@ -25,6 +25,9 @@ import { describePg } from './testing.ts'
 // Account c: a reading without the five-hour pct between two that have it (10 -> NULL -> 20) still moves the window 10.
 // Account d: two resets between readings (10:00 at 50 %, resets 12:00 | 17:30 at 8 %, resets 22:00): the window that
 //   produced the 8 points began at 17:00, so a $5 record at 14:00 gets nothing and the $2 record at 17:10 gets all 8.
+// Account f (seven-day, sources named): the endpoint's readings (oauth) are anchors. 70 -> 90 with a session echoing
+//   cached values between them (88, 72, 88, 95) moves 20. The provider then resets mid-window (oauth 90 -> 10, same
+//   resets_at): 0 and 4 count, the stale 90s do not: 10. After the last anchor 8 is below it, 12 moves 2. Sum 32.
 // Account e: two machines read at 10:30, the alphabetically first has no pct, the second has 6: the complete one counts.
 const T = (hm: string) => `2026-10-30T${hm}:00Z`
 
@@ -70,6 +73,23 @@ describePg('usage.session_window_share', () => {
     await wide('e', 'mini', '10:00', 0, T('12:00'))
     await wide('e', 'aaa', '10:30', null, null)
     await wide('e', 'zzz', '10:30', 6, T('12:00'))
+
+    const sourced = (at: string, source: 'oauth' | 'statusline', seven: number) =>
+      sql`INSERT INTO usage.quota_samples (account, sampled_at, machine, seven_day_pct, seven_day_resets_at, source)
+          VALUES ('f', ${T(at)}, 'mini', ${seven}, '2026-11-05T06:00:00Z', ${source})`
+    await sourced('10:00', 'oauth', 70)
+    await sourced('10:05', 'statusline', 88)
+    await sourced('10:10', 'statusline', 72)
+    await sourced('10:15', 'statusline', 88)
+    await sourced('10:20', 'statusline', 95)
+    await sourced('10:30', 'oauth', 90)
+    await sourced('11:00', 'statusline', 90)
+    await sourced('11:10', 'statusline', 0)
+    await sourced('11:20', 'statusline', 4)
+    await sourced('11:25', 'statusline', 90)
+    await sourced('11:30', 'oauth', 10)
+    await sourced('11:40', 'statusline', 8)
+    await sourced('11:45', 'statusline', 12)
 
     for (const s of ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11']) {
       const [row] =
@@ -180,6 +200,25 @@ describePg('usage.session_window_share', () => {
   test('of two machines reading at the same instant the complete reading counts', async () => {
     const e = await shares('e')
     expect([...e.values()]).toEqual([{ five: 6, seven: 0 }])
+  })
+
+  const moves = async (account: string) => {
+    const rows = await sql`SELECT to_at, delta_pct::float8 AS delta FROM usage.window_intervals
+                           WHERE account = ${account} AND win = 'seven_day' ORDER BY to_at`
+    return rows.map((r: Record<string, unknown>) => [
+      new Date(r.to_at as string).toISOString().slice(11, 16),
+      r.delta,
+    ])
+  }
+
+  test('a cached percentage that flaps between two endpoint readings counts once, and a mid-window reset counts again from the new low', async () => {
+    expect(await moves('f')).toEqual([
+      ['10:05', 18],
+      ['10:30', 2],
+      ['11:20', 4],
+      ['11:30', 6],
+      ['11:45', 2],
+    ])
   })
 
   test('the stored share is read as of the last refresh and a refresh picks up new records', async () => {
