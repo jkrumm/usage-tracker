@@ -481,7 +481,8 @@ the cost-weighted attribution itself is unchanged and the fit is reported beside
 - **Observations.** Consecutive readings of one account **from its own usage endpoint** that end in the period, quiet ones (0 points)
   included: dropping them would leave only stretches with points and inflate every slope. Statusline and peer copies are left out: several
   sessions report the percentage they cached, so those series flap and every bounce up reads as usage (before 2026-12-10 two weeks of one
-  account summed to more than 2000 points; `window_intervals`, and so the cost-weighted shares above, still count those). A drop inside a
+  account summed to more than 2000 points; `window_intervals`, and so the cost-weighted shares above, pairs `window_readings`
+  instead, which keeps those copies from counting). A drop inside a
   window is the provider resetting it: 0 points, the climb after it counts. The intervals are summed into 3 h bins per account and window
   (`y` = points moved, at the normal rate: an interval that ends inside a dated offer of `src/offers.ts` is divided by its factor); the Max
   records inside each interval give the bin's weighted Mtok per family. A bin with no Max record is left out; a family with no tokens in

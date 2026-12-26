@@ -2,7 +2,7 @@
 -- account's series flaps (88, 72, 88) and every bounce up counted as usage again. window_readings is now the one place
 -- that decides which readings count: the usage endpoint's own (source 'oauth') are anchors and stand as they are; any
 -- other reading counts only where it fits between the anchors around it, and the series between two anchors never
--- falls. window_intervals and window_quiet_intervals pair these readings (0012's and 0026's pairing, unchanged).
+-- falls. window_intervals pairs these readings (0012's pairing, unchanged).
 CREATE VIEW usage.window_readings AS
 WITH readings AS (
   -- A reading taken after its window ended says nothing about it. At one instant the endpoint's row wins.
@@ -92,21 +92,3 @@ LEFT JOIN LATERAL (
   WHERE billing = 'max' AND account = d.account AND ts > d.from_at AND ts <= d.to_at
 ) r ON true
 WHERE d.delta_pct > 0;
-
-CREATE OR REPLACE VIEW usage.window_quiet_intervals AS
-WITH paired AS (
-  SELECT account, win, len, sampled_at AS to_at, pct, resets_at,
-         lag(sampled_at) OVER w AS prev_at, lag(pct) OVER w AS prev_pct, lag(resets_at) OVER w AS prev_resets_at
-  FROM usage.window_readings
-  WINDOW w AS (PARTITION BY account, win ORDER BY sampled_at)
-),
-deltas AS (
-  SELECT account, win, to_at,
-         CASE WHEN abs(extract(epoch FROM resets_at - prev_resets_at)) > 60
-              THEN greatest(prev_at, least(resets_at - len, to_at)) ELSE prev_at END AS from_at,
-         CASE WHEN abs(extract(epoch FROM resets_at - prev_resets_at)) > 60
-              THEN pct ELSE greatest(pct - prev_pct, 0) END AS delta_pct
-  FROM paired
-  WHERE prev_at IS NOT NULL
-)
-SELECT account, win, from_at, to_at FROM deltas WHERE delta_pct = 0;
