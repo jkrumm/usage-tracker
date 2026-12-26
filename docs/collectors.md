@@ -448,7 +448,7 @@ as `review:router` / `review:angle` / `review:synthesis`.
 
 `claude-code.ts`'s `stampLane()` reads this log
 via `getAgentGatewayLane()` in `models.ts`, but only when a session has no
-`session_env` line at all: agent-gateway's own `session_env` write (since
+`session_env` line at all: agent-gateway's own `session_env` write (`writeSessionEnv()`, since
 `disableAllHooks` skips the real SessionStart hook) has carried `lane`
 alongside `base_url` since 2026-09-24, so a going-forward agent-gateway worker
 resolves its lane straight from `getSessionLane()` like any other spawner-set

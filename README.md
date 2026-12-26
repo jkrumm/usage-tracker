@@ -6,9 +6,13 @@ One normalized table, one pricing model, one CLI. Designed to grow: a new
 source is one collector file. `ingest` writes straight to Postgres; the
 dashboard reads the same schema.
 
+IU is the employer's model endpoint, billed per token to an API key (see
+`billing` below).
+
 ## The subscription unit
 
-`usage.session_week_share` says what a Claude session took from the subscriptions, in percent of one week of one Max account. An Ultra account's week is 2 Max weeks. The weights behind the figure are measured, without using list prices, and carry an error. A figure with an error over 25 % is marked rough, and some are far rougher than that. Usage without a weight is NULL, never zero. Details: `docs/usage-schema.md` §Percent of a week.
+`usage.session_week_share` says what a Claude session took from the subscriptions, in percent of one week of one Max account. An Ultra account, the larger plan, has a week
+worth 2 Max weeks. The weights behind the figure are measured, without using list prices, and carry an error. A figure with an error over 25 % is marked rough, and some are far rougher than that. Usage without a weight is NULL, never zero. Details: `docs/usage-schema.md` §Percent of a week.
 
 ## What it ingests
 
@@ -18,8 +22,8 @@ dashboard reads the same schema.
 
 | Source | Storage read | Grain | Dedup key | Status |
 |-|-|-|-|-|
-| `claude-code` | `~/.claude/projects/**/*.jsonl` + `**/<sessionId>/subagents/*.jsonl` (offset-incremental) — plus the same tree mirrored from the MacBook (`iumac`), see below, and each Claude Code environment in `src/claude-environments.ts` (the Big Step workbench's config dir) | message | `requestId` | working (Max and IU-direct, every model id, billed by the session's base URL — see below) |
-| `codex` | `~/.codex/sessions/**/rollout-*.jsonl` (offset-incremental) — the OpenAI Codex CLI (`cx`/`cxa`) against the IU endpoint | message | `response_id` | working (local plus the MacBook mirror over `iumac`, rows tagged with the MacBook's machine label) |
+| `claude-code` | `~/.claude/projects/**/*.jsonl` + `**/<sessionId>/subagents/*.jsonl` (offset-incremental) — plus the same tree mirrored from the MacBook, see below, and each Claude Code environment in `src/claude-environments.ts` (the Big Step workbench's config dir) | message | `requestId` | working (Max and IU-direct, every model id, billed by the session's base URL — see below) |
+| `codex` | `~/.codex/sessions/**/rollout-*.jsonl` (offset-incremental) — the OpenAI Codex CLI (`cx`/`cxa`) against the IU endpoint | message | `response_id` | working (local plus the MacBook mirror, rows tagged with the MacBook's machine label) |
 | `hermes` | `~/.hermes/state.db` → `sessions` | session | `id` | working |
 | `opencode` | `~/.local/share/opencode/opencode.db` → `message` (per assistant turn), session-grain fallback if that table is absent | message | message `id` (session `id` on the fallback) | working — OpenCode was re-added 2026-09-23; removed 2026-09-04 → 2026-09-23, historical rows from before the removal stay queryable |
 | `feuer` | `~/IuRoot/prometheus-feuer-agent/state/hermes/state.db` → `sessions` (full re-read via `sqlite3`) | session | `id` | working |
@@ -63,23 +67,8 @@ database — see "Machine attribution" in `docs/collectors.md`.
 | `warden` | warden-caused dispatch work |
 | *(unset)* | manual `c`/`ca`/`cs`/`cf` sessions — the entrypoint lane (`interactive`) |
 
-agent-gateway's own `writeSessionEnv()` (needed because its workers run with
-`disableAllHooks`, so the real hook above never fires for them) has written a
-`session_env` line carrying `lane` since 2026-09-24, so a going-forward
-agent-gateway worker session resolves both billing (`base_url`) and its lane
-straight from that join, same as any other spawner-set `USAGE_LANE`.
-`getAgentGatewayLane()` (`src/models.ts`) is the fallback for a session with no
-session_env line at all (pruned, or older than the fix) — it re-derives the
-lane by matching the row's timestamp into a [`tsStart`,`tsEnd`] window from
-agent-gateway's independent `agent-gateway-sessions.jsonl` attribution log (it
-shares no session id with the transcripts to join on directly), preferring a window whose `project`
-matches the row's cwd to disambiguate concurrent agent-gateway sessions.
-`stampLane()` (`src/collectors/claude-code.ts`) only calls this fallback when
-`getSessionLane()` returns `undefined` (no line at all) and the entrypoint is
-absent or `sdk-cli`; any other entrypoint takes its own lane via
-`entrypointLane()`. It is never called when a line exists but its lane is
-null, which would otherwise mislabel a plain manual session that happens to
-overlap an agent-gateway window in time.
+Lanes set by a session's launcher are kept; sessions without one fall back to the
+time window of agent-gateway runs (details: `docs/collectors.md` §agent-gateway attribution).
 
 ## Usage
 
@@ -147,7 +136,7 @@ collectors/*  →  normalized UsageRecord  →  pg/writer.upsertRecords()  →  
 
 ## Source-specific notes
 
-Per-collector mechanics (Claude Code billing classification, the iumac
-MacBook mirror, the retired LiteLLM bridge,
-machine attribution, the Feuer sqlite quirk) and the sharp edges each one
+Per-collector mechanics (Claude Code billing classification, the MacBook
+mirror, the retired LiteLLM bridge,
+machine attribution, the sqlite quirk of the Feuer agent (`prometheus-feuer-agent`, a `~/IuRoot` project)) and the sharp edges each one
 hit: [`docs/collectors.md`](docs/collectors.md).
