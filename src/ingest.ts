@@ -464,7 +464,7 @@ async function persistSessionEnv(sql: SQL): Promise<void> {
 const progressLine = (name: string, state: string): string => `${name.padEnd(14)} ${state}`
 
 /** A collector's result line for the ingest output. */
-export function formatSourceLine(r: SourceResult): string {
+function formatSourceLine(r: SourceResult): string {
   const detail = r.note ? ` (${r.note})` : ''
   return progressLine(
     r.source,

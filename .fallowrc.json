@@ -3,6 +3,7 @@
   "entry": ["scripts/*.ts", "tools/iu-portal/scrape.ts"],
   "ignoreExports": [
     { "file": "src/collectors/athena-teamchat.ts", "exports": ["toRecord"] },
-    { "file": "src/collectors/email-gateway.ts", "exports": ["toRecord"] }
+    { "file": "src/collectors/email-gateway.ts", "exports": ["toRecord"] },
+    { "file": "src/machine.ts", "exports": ["macModel"] }
   ]
 }

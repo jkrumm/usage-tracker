@@ -6,13 +6,13 @@ import { fitWeights } from './window-fit.ts'
 // in percent of one Max week per million weighted tokens at the normal rate. docs/usage-schema.md §Percent of a week.
 
 /** A week of one account of the plan, in weeks of a Max account. A plan not listed fails the store. */
-export const WEEK_UNITS: Readonly<Record<string, number>> = { max: 1, ultra: 2 }
+const WEEK_UNITS: Readonly<Record<string, number>> = { max: 1, ultra: 2 }
 /** The trailing period one fit reads. */
-export const FIT_DAYS = 56
+const FIT_DAYS = 56
 /** A family with tokens in fewer 3 h bins than this keeps its previous weight. */
-export const MIN_SAMPLES = 40
+const MIN_SAMPLES = 40
 /** An interval further than this from the estimate, in percent of it, marks the weight rough. */
-export const ROUGH_ERROR_PCT = 25
+const ROUGH_ERROR_PCT = 25
 
 export interface StoredWeight {
   accountKind: string
